@@ -548,7 +548,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Sheet { .. } => self.shown.sheet_drag = false,
+            Grab::Sheet { .. } | Grab::SheetResize { .. } => self.shown.sheet_drag = false,
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -577,7 +577,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Sheet { .. } => self.shown.sheet_drag = false,
+            Grab::Sheet { .. } | Grab::SheetResize { .. } => self.shown.sheet_drag = false,
             Grab::Window => {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
