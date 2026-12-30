@@ -9,8 +9,13 @@ use std::rc::Rc;
 
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
+pub const MIN_W: f32 = 640.0;
+pub const MIN_H: f32 = 420.0;
 /// The drag handle of the whole sheet: its top edge.
 pub const MOVE: &str = "move-settings";
+pub const RESIZE_R: &str = "settings-resize-r";
+pub const RESIZE_B: &str = "settings-resize-b";
+pub const RESIZE_BR: &str = "settings-resize-br";
 const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const CTL_PAD: f32 = 8.0;
@@ -40,6 +45,15 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let grip = ui.spot(rect(area.x + 8.0, area.y + 6.0, (area.w - 16.0).max(0.0), 48.0), "Move settings", 0.0, Act::None);
     grip.glow = None;
     grip.drag = Some(MOVE.into());
+    for (r, key, label) in [
+        (rect(area.right() - 10.0, area.y + 18.0, 10.0, (area.h - 36.0).max(0.0)), RESIZE_R, "Resize width"),
+        (rect(area.x + 18.0, area.bottom() - 10.0, (area.w - 36.0).max(0.0), 10.0), RESIZE_B, "Resize height"),
+        (rect(area.right() - 18.0, area.bottom() - 18.0, 18.0, 18.0), RESIZE_BR, "Resize settings"),
+    ] {
+        let s = ui.spot(r, label, 0.0, Act::None);
+        s.glow = None;
+        s.drag = Some(key.into());
+    }
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
     let mut top = nav.cut_top(46.0);
     top.cut_left(8.0);
@@ -447,11 +461,6 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Home => {
             l.section(tr("What the pill opens"));
-            if st.music_hub_active() {
-                l.disabled_switch(tr("Music"), "Shown in the Music bar island");
-            } else {
-                l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
-            }
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
@@ -459,19 +468,6 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
-            l.section("Music Bridge (yt-dlp + mpv)");
-            let status_sub = match st.music_deps {
-                Some((true, true)) => "yt-dlp: Installed  •  mpv: Installed (Ready)".to_string(),
-                Some((yt, mpv)) => format!("yt-dlp: {}  •  mpv: {}", if yt { "Installed" } else { "Missing" }, if mpv { "Installed" } else { "Missing" }),
-                None => "Click Check to verify yt-dlp & mpv on this PC".to_string(),
-            };
-            l.button("Required tools", &status_sub, "Check", Act::MusicCheck);
-            if st.music_installing {
-                l.note("Installing missing tools via winget in the background...");
-            } else if matches!(st.music_deps, Some((false, _) | (_, false))) {
-                l.button("One-click setup", "Download & install missing tools via winget", "Install missing", Act::MusicInstall);
-            }
-            l.note("Alt+Space: type \"m <song>\" to stream audio, or \">pause\" / \">stop\" to control.");
         }
         Page::Search => {
             l.section(tr("Search"));

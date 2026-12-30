@@ -782,7 +782,7 @@ impl State {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if !self.music_hub_active() && self.track.is_some() {
             Pill::Media
         } else {
             Pill::Idle

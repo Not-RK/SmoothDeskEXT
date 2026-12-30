@@ -572,7 +572,7 @@ impl App {
         }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
-        let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
+        let playing = self.st.music_playing();
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
@@ -588,7 +588,15 @@ impl App {
             self.at(Tick::Pill, t);
         }
         let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
-        let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
+        let player = if dance {
+            if self.st.yt_playing {
+                Some("mpv".to_string())
+            } else {
+                self.st.track.as_ref().map(|t| t.app.clone())
+            }
+        } else {
+            None
+        };
         if player != self.listening {
             self.listening = player.clone();
             if let Some(app) = player {

@@ -388,7 +388,7 @@ fn rank(app: &str, playing: &[Session], peak: f32, usual: bool) -> (bool, bool, 
     let app = app.to_lowercase();
     let its = |s: &Session| {
         let stem = std::path::Path::new(&s.exe).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        s.playing && stem.len() > 2 && app.contains(&stem)
+        s.playing && stem.len() > 2 && (app.contains(&stem) || stem.contains(&app))
     };
     (playing.iter().any(its), usual && peak > 0.0, peak)
 }

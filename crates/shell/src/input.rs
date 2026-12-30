@@ -42,6 +42,8 @@ pub enum Grab {
     Island(Island),
     /// The settings sheet, held by its top edge: where the pointer holds it.
     Sheet { grip: (f32, f32) },
+    /// The settings sheet, resized by its right/bottom edge or corner.
+    SheetResize { right: bool, bottom: bool, start: (f32, f32), orig: (f32, f32), pos: (f32, f32) },
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -151,6 +153,16 @@ impl App {
                         self.grab = Grab::Sheet { grip: (px - r.x, py - r.y) };
                         self.drag_sheet(n, x, y);
                     }
+                    (Slot::Sheet, Some(key)) if (key == settings::RESIZE_R || key == settings::RESIZE_B || key == settings::RESIZE_BR) && far > SHEET_DRAG => {
+                        let (slot, place, px, py, key) = (*slot, *place, *px, *py, key.clone());
+                        let Some((r, true)) = self.screens[n].surface(Slot::Sheet).map(|s| (s.rect, matches!(s.what, What::Settings(_)))) else { return };
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        let right = key == settings::RESIZE_R || key == settings::RESIZE_BR;
+                        let bottom = key == settings::RESIZE_B || key == settings::RESIZE_BR;
+                        self.grab = Grab::SheetResize { right, bottom, start: (px, py), orig: (r.w, r.h), pos: (r.x, r.y) };
+                        self.resize_sheet(n, x, y);
+                    }
                     (Slot::Bar(i), _) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
@@ -190,6 +202,7 @@ impl App {
                 self.drag_island(n, i, x);
             }
             Grab::Sheet { .. } => self.drag_sheet(n, x, y),
+            Grab::SheetResize { .. } => self.resize_sheet(n, x, y),
             Grab::Window => {}
         }
     }
@@ -680,6 +693,18 @@ impl App {
             self.shown.sheet_drag = true;
             self.dirty |= topic::PLACE;
         }
+    }
+    fn resize_sheet(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::SheetResize { right, bottom, start, orig, pos } = self.grab else { return };
+        let screen = &self.screens[n];
+        let max_w = (screen.ctx.w - pos.0 - 12.0).max(settings::MIN_W);
+        let max_h = (screen.ctx.h - pos.1 - 12.0).max(settings::MIN_H);
+        let w = if right { (orig.0 + x - start.0).clamp(settings::MIN_W, max_w) } else { orig.0 };
+        let h = if bottom { (orig.1 + y - start.1).clamp(settings::MIN_H, max_h) } else { orig.1 };
+        self.shown.sheet_at = Some((screen.m.id, pos.0, pos.1));
+        self.shown.sheet_size = Some((w, h));
+        self.shown.sheet_drag = true;
+        self.dirty |= topic::PLACE | topic::VIEW;
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
         self.shown.held = Some((i, x));

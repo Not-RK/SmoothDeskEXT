@@ -125,6 +125,8 @@ pub struct Shown {
     pub cargo: Option<Cargo>,
     /// Where the settings sheet was left, on which screen, in units of the interface.
     pub sheet_at: Option<(isize, f32, f32)>,
+    /// Custom resized size of the settings sheet `(w, h)`.
+    pub sheet_size: Option<(f32, f32)>,
     /// The settings sheet is being dragged right now.
     pub sheet_drag: bool,
 }
@@ -561,7 +563,13 @@ impl Overlay {
                     layout::above(st, cx.ctx, anchor, s, 10.0)
                 }
                 What::Find => layout::upper(cx.ctx, s),
-                What::Settings(_) => layout::sheet(cx.ctx, s, shown.sheet_at.filter(|a| a.0 == cx.ctx.monitor).map(|a| (a.1, a.2))),
+                What::Settings(_) => {
+                    let sz = shown.sheet_size.map(|(w, h)| (
+                        w.clamp(crate::views::settings::MIN_W, (cx.ctx.w - 24.0).max(crate::views::settings::MIN_W)),
+                        h.clamp(crate::views::settings::MIN_H, (cx.ctx.h - 24.0).max(crate::views::settings::MIN_H)),
+                    )).unwrap_or(s);
+                    layout::sheet(cx.ctx, sz, shown.sheet_at.filter(|a| a.0 == cx.ctx.monitor).map(|a| (a.1, a.2)))
+                }
                 w if in_the_middle(w) || (matches!(w, What::Widget(Island::Wallpaper)) && p.from.w <= 1.0) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -956,12 +964,15 @@ impl Overlay {
             self.wake();
         }
         self.mask(st);
+        let topmost = self.sheet.is_none();
+        win::set_topmost(self.show, topmost);
+        win::set_topmost(self.input, topmost);
     }
     fn wake(&mut self) {
         self.hide_at = None;
         win::visible(self.show, true);
-        win::raise(self.show);
-        win::raise(self.input);
+        win::raise_top(self.show, self.sheet.is_none());
+        win::raise_top(self.input, self.sheet.is_none());
     }
     /// Leave the edge to what is full screen: neither the pointer nor clicks end up with us there.
     pub fn keep_off(&mut self, st: &State, on: bool) {
@@ -1145,10 +1156,10 @@ impl Overlay {
     }
     pub fn raise(&self) {
         if self.side != Side::Gone {
-            win::raise(self.show);
-            win::raise(self.input);
+            win::raise_top(self.show, self.sheet.is_none());
+            win::raise_top(self.input, self.sheet.is_none());
         } else if !self.kept_off {
-            win::raise(self.input);
+            win::raise_top(self.input, self.sheet.is_none());
         }
     }
 }
