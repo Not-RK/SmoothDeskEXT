@@ -2123,7 +2123,7 @@ impl App {
                     Quick::Wifi | Quick::Bluetooth => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
-                        if q == Quick::Wifi && self.st.net.scanning {
+                        if *q == Quick::Wifi && self.st.net.scanning {
                             self.after(Tick::Spin, 33);
                         }
                     }
