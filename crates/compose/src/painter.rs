@@ -493,16 +493,27 @@ impl<'a> Painter<'a> {
     /// An icon whose ink is exactly in the middle of `a`, wherever that is between the pixels. Letters are put on whole
     /// pixels, and icons do not sit in the middle of their letter, which shows inside of a round highlight.
     pub fn icon_mid(&self, glyph: char, a: Rect, size: f32, col: Color) {
+        self.icon_rotated(glyph, a, size, col, 0.0);
+    }
+    /// Same as `icon_mid`, rotated clockwise around its ink centre by `degrees`.
+    pub fn icon_rotated(&self, glyph: char, a: Rect, size: f32, col: Color, degrees: f32) {
         let Some((g, ink)) = self.outline(glyph).filter(|(_, i)| i.w > 0.0 && i.h > 0.0) else { return self.icon(glyph, a, size, col) };
         if !self.sees(a) {
             return;
         }
         let Some(b) = self.brush(col) else { return };
         let k = size / 64.0;
+        let to = if degrees == 0.0 {
+            Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: a.cx() - ink.cx() * k, M32: a.cy() - ink.cy() * k }
+        } else {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let (ix, iy) = (ink.cx(), ink.cy());
+            let (m11, m12, m21, m22) = (k * cos, k * sin, -k * sin, k * cos);
+            Matrix3x2 { M11: m11, M12: m12, M21: m21, M22: m22, M31: a.cx() - (ix * m11 + iy * m21), M32: a.cy() - (ix * m12 + iy * m22) }
+        };
         unsafe {
             let mut was = Matrix3x2::default();
             self.dc.GetTransform(&mut was);
-            let to = Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: a.cx() - ink.cx() * k, M32: a.cy() - ink.cy() * k };
             self.dc.SetTransform(&(to * was));
             self.dc.FillGeometry(&g, &b, None);
             self.dc.SetTransform(&was);

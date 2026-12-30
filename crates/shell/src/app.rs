@@ -52,6 +52,7 @@ pub enum Tick {
     Look,
     Cover,
     Tip,
+    Spin,
     /// The pointer left a preview.
     Unhover,
     Snip,
@@ -690,6 +691,18 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::Spin => {
+                let active = self.st.net.scanning || self.st.wifi_spin_until.is_some_and(|u| Instant::now() < u);
+                if active && self.panel() == Some(&What::Quick(Quick::Wifi)) {
+                    self.st.wifi_spin = (self.st.wifi_spin + 12.0) % 360.0;
+                    self.dirty |= topic::NET;
+                    self.after(Tick::Spin, 33);
+                } else {
+                    self.st.wifi_spin = 0.0;
+                    self.st.wifi_spin_until = None;
+                    self.dirty |= topic::NET;
+                }
+            }
             Tick::Snip => crate::snip::start(self),
             Tick::DragStrip => {
                 let held = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(1) < 0 };
@@ -1144,8 +1157,12 @@ impl App {
             }
             Msg::Net(n) => {
                 if st.net != n {
+                    let started = n.scanning && !st.net.scanning;
                     st.net = n;
                     self.dirty |= topic::NET;
+                    if started && self.panel() == Some(&What::Quick(Quick::Wifi)) {
+                        self.after(Tick::Spin, 33);
+                    }
                 }
             }
             Msg::Screens(v) => {
@@ -2106,6 +2123,9 @@ impl App {
                     Quick::Wifi | Quick::Bluetooth => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
+                        if q == Quick::Wifi && self.st.net.scanning {
+                            self.after(Tick::Spin, 33);
+                        }
                     }
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);

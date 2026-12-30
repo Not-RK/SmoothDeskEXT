@@ -370,7 +370,13 @@ impl App {
                 }
                 self.dirty |= topic::NET;
             }
-            Act::RefreshWifi => self.after(Tick::Rescan, 0),
+            Act::RefreshWifi => {
+                self.after(Tick::Rescan, 0);
+                self.st.wifi_spin = 0.0;
+                self.st.wifi_spin_until = Some(Instant::now() + Duration::from_millis(1000));
+                self.after(Tick::Spin, 33);
+                self.dirty |= topic::NET;
+            }
             Act::Bluetooth(on) => {
                 self.st.net.bluetooth = Some(on);
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));

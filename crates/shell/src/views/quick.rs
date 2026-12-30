@@ -287,8 +287,17 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     if on {
         let refresh = foot.cut_left(132.0);
         foot.cut_left(8.0);
-        if st.net.scanning {
-            ui.button(refresh, None, tr("Refreshing…"), Kind::Quiet, Act::None).glow = None;
+        if st.net.scanning || st.wifi_spin_until.is_some() {
+            let label = tr("Refreshing…");
+            let fg = ui.c.dim;
+            let q = (refresh.h / 2.0).min(14.0);
+            ui.p.fill(refresh, q, ui.c.track);
+            let w = ui.p.measure(label, 13.0, 600) + 22.0;
+            let mut row = refresh.center(w.min(refresh.w - 12.0), refresh.h);
+            ui.p.icon_rotated(g::REFRESH, row.cut_left(16.0), 14.0, fg, st.wifi_spin);
+            row.cut_left(6.0);
+            ui.text(label, row, 13.0, 600, fg);
+            ui.spot(refresh, label, q, Act::None).glow = None;
         } else {
             ui.button(refresh, Some(g::REFRESH), tr("Refresh"), Kind::Normal, Act::RefreshWifi);
         }
