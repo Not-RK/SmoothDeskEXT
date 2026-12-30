@@ -32,16 +32,18 @@
 ### Live State (both agents update after each task)
 - **Last updated:** 2026-12-30 (IST)
 - **Last agent:** Antigravity
-- **Latest release:** `v1.1.0` at `5689a99` (release run `52742067904` green); `main` verified at `d93484a` (CI `52755564589` + artifact `52755570164` green)
-- **Current task/branch:** `main` — post-`v1.1.0` polish & fixes verified locally via `SmoothDeskEXT-dev` artifact
+- **Latest release:** `v1.1.0` at `5689a99` (release run `52742067904` green); `main` code verified at `d93484a` (CI `52755564589` + artifact `52755570164` green)
+- **Current task/branch:** `main` — handing off to OpenCode for Settings rounded content container + resize grip polish
 - **Done on `main`:**
   - `v1.1.0` released (`5689a99`): merged `integration/next-build` (upstream `v1.0.5` sync + LastWave YT Music widget).
   - Universal `Island::Music` + unified `What::Music` Hub (`1018dc3`, `5483116`), plus `state.rs` duplicate `Pill::Media` fix (`6885d40`).
   - Hover-to-Peek on `Island::Music` + Spinning Wi-Fi Refresh icon (`ecfba87`, `e44fd32`).
-  - Resizable & non-topmost `Settings` sheet with live content reflow + removed `Music` / `Music Bridge` from `Page::Home` + Visualizer fix for `mpv`/YT Music & third-party players (`6885d40`).
+  - Resizable & non-topmost `Settings` sheet with live content reflow + removed `Music` / `Music Bridge` from `Page::Home` + Visualizer fix for `mpv`/YT Music & third-party players (`6885d40`, `0f8b9fb`).
   - Wallhaven `wallpaper::set()` worker-thread COM init + `SPI_SETDESKWALLPAPER` fallback (`d93484a`).
   - Added `.github/workflows/artifact.yml` (`0327954`) for on-demand `SmoothDeskEXT-dev` builds.
-- **Next task:** bump `1.1.1` + `CHANGELOG.md` + tag `v1.1.1` ONLY after explicit user confirmation (or address `Bored008` PR #2/`README.md` refresh if requested).
+- **Next task (for OpenCode):**
+  - Add modern browser-style rounded content container (`inset(12.0, 12.0)`, `18.0` radius, `c.card.alpha(0.42)` + `c.line` `1.0`px stroke) in `crates/shell/src/views/settings.rs` while keeping all themes compatible.
+  - Improve Settings resize grips (`RESIZE_R` / `RESIZE_B` `14px`, `RESIZE_BR` `22x22` inset inside the `28px` `SetWindowRgn` rounded corner + 3 subtle grip dots in `c.dim.alpha(0.45)`) and reset `self.shown.sheet_drag = false` on `Ev::Release` in `crates/shell/src/input.rs`, then run CI + `artifact.yml` (and `v1.1.1` release only after explicit user confirmation).
 - **Do not touch:** `v1.0.10` / `v1.1.0` tags; releases/tags/version bumps without explicit user confirmation.
 
 ### Phase 2 Handoff — LastWave engine + native Music Widget (branch `integration/next-build`)
