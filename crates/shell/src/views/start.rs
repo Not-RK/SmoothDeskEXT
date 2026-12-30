@@ -152,7 +152,7 @@ pub fn draw(ui: &mut Ui) {
         (g::DOWN, "Downloads", Act::Url("shell:Downloads".into())),
         (g::FILE, "Documents", Act::Url("shell:Personal".into())),
     ] {
-        let b = foot.cut_right(36.0).center(34.0, 34.0);
+        let b = foot.cut_right(38.0).center(34.0, 34.0);
         ui.sign(gl, b, 15.5, c.dim);
         ui.spot(b, l, 17.0, act).tip = Some(l.into());
     }
