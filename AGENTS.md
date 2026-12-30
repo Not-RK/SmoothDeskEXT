@@ -32,8 +32,8 @@
 ### Live State (both agents update after each task)
 - **Last updated:** 2026-12-30 (IST)
 - **Last agent:** Antigravity
-- **Latest release:** `v1.1.1` (releasing from `main` with `CHANGELOG.md` + OTA)
-- **Current task/branch:** `main` — `1.1.1` release prep (removed Settings border container per user feedback)
+- **Latest release:** `v1.1.2` (releasing from `main` with `CHANGELOG.md` + OTA)
+- **Current task/branch:** `main` — `1.1.2` release (Status pill individual right-click menus)
 - **Done on `main`:**
   - `v1.1.0` released (`5689a99`): merged `integration/next-build` (upstream `v1.0.5` sync + LastWave YT Music widget).
   - Universal `Island::Music` + unified `What::Music` Hub (`1018dc3`, `5483116`), plus `state.rs` duplicate `Pill::Media` fix (`6885d40`).

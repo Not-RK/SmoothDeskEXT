@@ -1,5 +1,14 @@
 # Changes
 
+## 1.1.2
+
+### New
+
+- Individual Windows 11-style right-click menus on the Status pill icons:
+  - **Network:** `Diagnose network problems`, `Perform speed test`, `Network and Internet settings`
+  - **Sound:** `Troubleshoot sound problems`, `Open volume mixer`, `Sound settings`
+  - **Battery:** `Power and sleep settings`
+
 ## 1.1.1
 
 ### New
