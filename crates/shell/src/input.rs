@@ -605,7 +605,7 @@ impl App {
                 self.dirty |= topic::SOUND;
             }
             Slide::Seek => {
-                if self.panel() == Some(&What::Music) || (self.st.cfg.bar.yt_music_widget && self.st.yt_track.is_some()) {
+                if self.st.yt_track.is_some() {
                     if self.st.yt_duration_ms > 0 {
                         self.st.yt_position_ms = (self.st.yt_duration_ms as f32 * v).round() as u32;
                         self.st.yt_pos_at = Instant::now();
@@ -624,7 +624,7 @@ impl App {
     }
     fn slide_end(&mut self, s: &Slide) {
         // A song is moved once, when the finger lifts.
-        if matches!(s, Slide::Seek) && (self.panel() == Some(&What::Music) || (self.st.cfg.bar.yt_music_widget && self.st.yt_track.is_some())) {
+        if matches!(s, Slide::Seek) && self.st.yt_track.is_some() {
             let pos = self.st.yt_position_ms;
             if let Some(yt) = &self.yt {
                 yt.seek(pos);

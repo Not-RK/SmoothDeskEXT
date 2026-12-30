@@ -47,7 +47,7 @@ pub(crate) fn calendar_height(st: &State) -> f32 {
 /// The greeting panel: the music player, timer and kept lists.
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
-    let has_media = h.media && !st.cfg.bar.yt_music_widget && st.track.is_some();
+    let has_media = h.media && !st.music_hub_active() && st.track.is_some();
     let has_timer = h.timer;
     let has_tab = tab(st).is_some();
     let mut y = PAD;
@@ -76,7 +76,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let h = &st.cfg.home;
-    let has_media = h.media && !st.cfg.bar.yt_music_widget && st.track.is_some();
+    let has_media = h.media && !st.music_hub_active() && st.track.is_some();
     let has_timer = h.timer;
     let has_tab = tab(st).is_some();
     let mut a = ui.p.area().inset(PAD, PAD);

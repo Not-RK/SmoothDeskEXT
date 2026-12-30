@@ -692,6 +692,12 @@ impl State {
             self.yt_position_ms
         }
     }
+    pub fn music_playing(&self) -> bool {
+        self.yt_playing || self.track.as_ref().is_some_and(|t| t.playing)
+    }
+    pub fn music_hub_active(&self) -> bool {
+        self.cfg.bar.yt_music_widget || self.cfg.bar.order.contains(&Island::Music)
+    }
     /// Which of the listed clips to begin with: the one copied last. Those kept for good stand above
     /// it. In a search the best is always the first.
     pub fn newest(&self) -> usize {
@@ -770,7 +776,7 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if !self.cfg.bar.yt_music_widget && self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if !self.music_hub_active() && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())

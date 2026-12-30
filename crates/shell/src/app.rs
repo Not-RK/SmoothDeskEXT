@@ -618,7 +618,7 @@ impl App {
                     self.timer_done();
                 }
                 self.dirty |= topic::TIMER
-                    | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home || (p.what == What::Music && self.st.yt_playing)) {
+                    | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home || (p.what == What::Music && self.st.music_playing())) {
                         topic::MEDIA
                     } else {
                         0
@@ -1071,7 +1071,7 @@ impl App {
                 }
             }
             Msg::MusicTrack(t) => {
-                if st.cfg.bar.yt_music_widget {
+                if st.yt_track.is_some() {
                     return;
                 }
                 match t {
@@ -1103,7 +1103,7 @@ impl App {
                 }
             }
             Msg::MusicPaused => {
-                if st.cfg.bar.yt_music_widget {
+                if st.yt_track.is_some() {
                     return;
                 }
                 if let Some(t) = &mut st.track {
@@ -1114,7 +1114,7 @@ impl App {
                 }
             }
             Msg::Levels(v) => {
-                let playing = st.track.as_ref().is_some_and(|t| t.playing);
+                let playing = st.music_playing();
                 let Some(v) = active_levels(self.listening.is_some(), playing, v) else { return };
                 st.levels = v;
                 let flat = v == [0.0; os::audio::BANDS];
@@ -1611,8 +1611,8 @@ impl App {
         if !on {
             crate::win::hotkey_wall(self.host, false);
         }
-        // Win+Shift+Y: the native hotkey when free, the keyboard hook otherwise (only while YT Music Widget is ON).
-        let yt_on = on && self.st.cfg.bar.yt_music_widget;
+        // Win+Shift+Y: the native hotkey when free, the keyboard hook otherwise (while Music island or YT widget is active).
+        let yt_on = on && (self.st.cfg.bar.yt_music_widget || self.st.cfg.bar.order.contains(&Island::Music));
         let native_music = yt_on && crate::win::hotkey_music(self.host, true);
         if !yt_on {
             crate::win::hotkey_music(self.host, false);
@@ -1628,7 +1628,7 @@ impl App {
             // Refresh Windows' live desktop layout while Explorer still owns the desktop.
             util::thread("win-layout", || { rust_explorer::capture_windows_layout(); });
         }
-        if snip || win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall || (self.st.cfg.bar.yt_music_widget && !native_music) || g.settings_key != 0) {
+        if snip || win_only || alt_tab || on && (win || g.media_keys || clips || g.own_files || g.own_tasks || g.own_desktop || (g.find_key && !native_find) || !native_wall || ((self.st.cfg.bar.yt_music_widget || self.st.cfg.bar.order.contains(&Island::Music)) && !native_music) || g.settings_key != 0) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2535,7 +2535,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget)
+            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget || c.bar.order.contains(&Island::Music))
         };
         if g(&was) != g(&now) {
             self.take_over();

@@ -94,6 +94,7 @@ pub enum Island {
     Github,
     ScreenTime,
     Wallpaper,
+    Music,
     Tray,
     ShowDesktop,
 }
@@ -110,6 +111,7 @@ impl Island {
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
+        Island::Music,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -203,6 +205,7 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub hide_idle_pill: bool,
+    pub hide_idle_music: bool,
     pub visualizer: bool,
     pub visualizer_style: VisualizerStyle,
     pub yt_music_widget: bool,
@@ -355,6 +358,7 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             hide_idle_pill: false,
+            hide_idle_music: false,
             visualizer: false,
             visualizer_style: VisualizerStyle::Glow,
             yt_music_widget: false,

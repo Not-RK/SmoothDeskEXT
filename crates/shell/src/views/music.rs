@@ -1,4 +1,5 @@
-//! Native YouTube Music widget view (powered by the LastWave YT Music engine).
+//! Unified Music Hub view: universal top mini-player (YT Music or Windows SMTC)
+//! + YouTube Music search, results, queue, and lyrics below.
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::{rect, Rect};
@@ -20,12 +21,17 @@ pub fn draw(ui: &mut Ui) {
     let mut head = a.cut_top(30.0);
     ui.sign(g::HEADPHONES, head.cut_left(24.0).center(20.0, 20.0), 16.0, c.accent);
     head.cut_left(8.0);
-    ui.text("YouTube Music", head, 17.0, 600, c.text);
+    ui.text("Music", head, 17.0, 600, c.text);
     a.cut_top(10.0);
 
-    // Search bar (Enter submits Field::Music -> search only, never auto-plays)
-    ui.field(a.cut_top(36.0), Field::Music, "Search YouTube Music", Some(g::SEARCH), 13.0);
-    a.cut_top(10.0);
+    // Top Universal Mini-Player: YT Music when active, otherwise Windows SMTC (browser/Spotify/etc.)
+    if st.yt_track.is_some() || st.yt_loading {
+        yt_now_playing(ui, a.cut_top(122.0));
+        a.cut_top(10.0);
+    } else if st.track.is_some() {
+        smtc_now_playing(ui, a.cut_top(122.0));
+        a.cut_top(10.0);
+    }
 
     // Error banner if any
     if let Some(err) = &st.yt_error {
@@ -35,13 +41,10 @@ pub fn draw(ui: &mut Ui) {
         a.cut_top(10.0);
     }
 
-    // Now-playing card
-    if st.yt_track.is_some() || st.yt_loading {
-        now_playing(ui, a.cut_top(122.0));
-        a.cut_top(10.0);
-    }
+    // YouTube Music section: Search bar + Results / Queue / Lyrics
+    ui.field(a.cut_top(36.0), Field::Music, "Search YouTube Music", Some(g::SEARCH), 13.0);
+    a.cut_top(10.0);
 
-    // Tabs: Results | Queue | Lyrics
     let items = [
         ("Results".to_string(), st.yt_tab == MusicTab::Results, Act::YtTab(MusicTab::Results)),
         (
@@ -54,7 +57,6 @@ pub fn draw(ui: &mut Ui) {
     ui.segments(a.cut_top(34.0), &items);
     a.cut_top(10.0);
 
-    // Body / empty state
     match st.yt_tab {
         MusicTab::Results => {
             if st.yt_searching {
@@ -72,18 +74,24 @@ pub fn draw(ui: &mut Ui) {
                 ui.out.body = Some((a, st.yt_queue.len() as f32 * ROW));
             }
         }
-        MusicTab::Lyrics => match &st.yt_lyrics {
-            Some(l) if !l.lines.is_empty() => {
-                ui.out.body = Some((a, l.lines.len() as f32 * LYRIC_ROW));
-            }
-            _ => {
+        MusicTab::Lyrics => {
+            let count = if let Some(l) = &st.yt_lyrics {
+                l.lines.len()
+            } else if st.yt_track.is_none() {
+                st.lyrics.len()
+            } else {
+                0
+            };
+            if count > 0 {
+                ui.out.body = Some((a, count as f32 * LYRIC_ROW));
+            } else {
                 ui.empty(a, g::TEXT, "No lyrics available", "Play a track to load synced lyrics");
             }
-        },
+        }
     }
 }
 
-fn now_playing(ui: &mut Ui, r: Rect) {
+fn yt_now_playing(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let tint = st.yt_cover.as_ref().and_then(|k| k.2).unwrap_or(c.accent);
     ui.p.fill_gradient(r, 16.0, &[(0.0, tint.alpha(0.24)), (1.0, tint.alpha(0.06))], true);
@@ -122,10 +130,9 @@ fn now_playing(ui: &mut Ui, r: Rect) {
     ui.text(&title, rect(top.x, top.y + 1.0, top.w, 20.0), 14.0, 600, c.text);
     ui.text(&artist, rect(top.x, top.y + 21.0, top.w, 17.0), 12.0, 400, c.dim);
 
-    let mut keys = a.cut_bottom(30.0);
+    let keys = a.cut_bottom(30.0);
     a.cut_bottom(4.0);
 
-    // Seek bar
     let dur = st.yt_duration_ms;
     let now = st.yt_now_ms();
     if dur > 0 {
@@ -144,7 +151,6 @@ fn now_playing(ui: &mut Ui, r: Rect) {
         s.value = v;
     }
 
-    // Transport buttons
     let mut mid = rect(keys.x, keys.y, 114.0, keys.h).center(114.0, 28.0);
     ui.icon_button(mid.cut_left(28.0), g::PREV, "Previous", Act::YtPrev);
     mid.cut_left(10.0);
@@ -153,6 +159,86 @@ fn now_playing(ui: &mut Ui, r: Rect) {
     ui.icon_button(mid.cut_left(38.0), pp, pp_label, Act::YtToggle);
     mid.cut_left(10.0);
     ui.icon_button(mid.cut_left(28.0), g::NEXT, "Next", Act::YtNext);
+}
+
+fn smtc_now_playing(ui: &mut Ui, r: Rect) {
+    use smooth_platform::media::Cmd;
+    let (st, c) = (ui.st, ui.c);
+    let Some(t) = &st.track else { return };
+    let tint = st.cover.as_ref().and_then(|k| k.2).unwrap_or(c.accent);
+    ui.p.fill_gradient(r, 16.0, &[(0.0, tint.alpha(0.24)), (1.0, tint.alpha(0.06))], true);
+    let mut a = r.inset(12.0, 12.0);
+    let cover = a.cut_left(96.0);
+    match &st.cover {
+        Some(k) => ui.p.image(&k.1, cover, 12.0, 1.0),
+        None => {
+            ui.p.fill(cover, 12.0, c.track);
+            ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
+        }
+    }
+    ui.spot(cover, "Open the player", 12.0, Act::OpenPlayer);
+    a.cut_left(12.0);
+
+    let mut top = a.cut_top(40.0);
+    let lb = top.cut_right(54.0);
+    ui.button(
+        rect(lb.x, top.cy() - 13.0, 54.0, 26.0),
+        None,
+        "Lyrics",
+        if st.yt_tab == MusicTab::Lyrics { Kind::Primary } else { Kind::Normal },
+        Act::YtTab(if st.yt_tab == MusicTab::Lyrics { MusicTab::Results } else { MusicTab::Lyrics }),
+    );
+    top.cut_right(4.0);
+    if t.sources > 1 {
+        let b = top.cut_right(28.0);
+        ui.icon_button(rect(b.x, top.cy() - 13.0, 26.0, 26.0), g::CAST, "Another player", Act::Media(Cmd::Other));
+        top.cut_right(4.0);
+    }
+    ui.spot(rect(top.x - 2.0, top.y, top.w, top.h), "Open the player", 10.0, Act::OpenPlayer);
+    let artist = if t.artist.is_empty() { "Unknown artist" } else { &t.artist };
+    ui.text(&t.title, rect(top.x, top.y + 1.0, top.w, 20.0), 14.0, 600, c.text);
+    ui.text(artist, rect(top.x, top.y + 21.0, top.w, 17.0), 12.0, 400, c.dim);
+
+    let keys = a.cut_bottom(30.0);
+    a.cut_bottom(4.0);
+
+    let now = t.now();
+    if t.duration > 0.0 {
+        let mut line = rect(a.x, a.y + 2.0, a.w, 14.0);
+        let time_str = format!("{} / {}", fmt_ms((now * 1000.0) as u32), fmt_ms((t.duration * 1000.0) as u32));
+        let tw = ui.p.measure(&time_str, 10.5, 400) + 6.0;
+        ui.right(&time_str, line.cut_right(tw), 10.5, 400, c.dim);
+        line.cut_right(6.0);
+        let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
+        let v = (now / t.duration).clamp(0.0, 1.0) as f32;
+        ui.p.fill(bar, 2.0, c.track);
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
+        if t.can_seek {
+            ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.5, tint.mix(c.text, 0.3));
+            let s = ui.spot(line, "Position", 0.0, Act::Slide(Slide::Seek));
+            s.role = Role::Slider;
+            s.value = v;
+        }
+    }
+
+    let mut mid = rect(keys.x, keys.y, 114.0, keys.h).center(114.0, 28.0);
+    if t.can_prev {
+        ui.icon_button(mid.cut_left(28.0), g::PREV, "Previous", Act::Media(Cmd::Prev));
+    } else {
+        mid.cut_left(28.0);
+    }
+    mid.cut_left(10.0);
+    if t.can_play_pause {
+        let pp = if t.playing { g::PAUSE } else { g::PLAY };
+        let pp_label = if t.playing { "Pause" } else { "Play" };
+        ui.icon_button(mid.cut_left(38.0), pp, pp_label, Act::Media(Cmd::PlayPause));
+    } else {
+        mid.cut_left(38.0);
+    }
+    mid.cut_left(10.0);
+    if t.can_next {
+        ui.icon_button(mid.cut_left(28.0), g::NEXT, "Next", Act::Media(Cmd::Next));
+    }
 }
 
 pub fn body(ui: &mut Ui) {
@@ -172,14 +258,29 @@ pub fn body(ui: &mut Ui) {
             }
         }
         MusicTab::Lyrics => {
-            let Some(lyrics) = &st.yt_lyrics else { return };
-            let cur = lyrics.current_line(st.yt_now_ms());
-            for (i, line) in lyrics.lines.iter().enumerate() {
-                let r = a.cut_top(LYRIC_ROW);
-                let active = cur == Some(i);
-                let col = if active { c.accent } else { c.text.alpha(0.78) };
-                let weight = if active { 600 } else { 400 };
-                ui.text(&line.text, r.inset(6.0, 2.0), 13.0, weight, col);
+            if let Some(lyrics) = &st.yt_lyrics {
+                let cur = lyrics.current_line(st.yt_now_ms());
+                for (i, line) in lyrics.lines.iter().enumerate() {
+                    let r = a.cut_top(LYRIC_ROW);
+                    let active = cur == Some(i);
+                    let col = if active { c.accent } else { c.text.alpha(0.78) };
+                    let weight = if active { 600 } else { 400 };
+                    ui.text(&line.text, r.inset(6.0, 2.0), 13.0, weight, col);
+                }
+            } else if st.yt_track.is_none() && !st.lyrics.is_empty() {
+                let now = st.track.as_ref().map_or(0.0, |t| t.now());
+                let cur = if st.lyrics[0].time < 0.0 {
+                    None
+                } else {
+                    st.lyrics.iter().rposition(|l| l.time <= now)
+                };
+                for (i, line) in st.lyrics.iter().enumerate() {
+                    let r = a.cut_top(LYRIC_ROW);
+                    let active = cur == Some(i);
+                    let col = if active { c.accent } else { c.text.alpha(0.78) };
+                    let weight = if active { 600 } else { 400 };
+                    ui.text(&line.text, r.inset(6.0, 2.0), 13.0, weight, col);
+                }
             }
         }
     }
@@ -189,7 +290,6 @@ fn track_row(ui: &mut Ui, r: Rect, t: &lastwave_core::catalog::Track, is_search:
     let (st, c) = (ui.st, ui.c);
     let mut inner = r.inset(6.0, 4.0);
 
-    // Action on right: "+ Queue" for search results, duration beside it
     if is_search {
         let qb = inner.cut_right(28.0);
         ui.icon_button(rect(qb.x, inner.cy() - 13.0, 26.0, 26.0), g::ADD, "Add to queue", Act::YtQueue(t.uri.clone()));
@@ -200,7 +300,6 @@ fn track_row(ui: &mut Ui, r: Rect, t: &lastwave_core::catalog::Track, is_search:
     ui.right(&dur, inner.cut_right(dw), 11.5, 400, c.dim);
     inner.cut_right(6.0);
 
-    // Clickable row area
     let click_act = if is_search {
         Act::YtPlay(t.uri.clone(), Some(t.uri.clone()))
     } else {
@@ -208,7 +307,6 @@ fn track_row(ui: &mut Ui, r: Rect, t: &lastwave_core::catalog::Track, is_search:
     };
     ui.spot(rect(r.x, r.y, inner.right() - r.x, r.h), &t.name, 10.0, click_act);
 
-    // Thumbnail
     let thumb = inner.cut_left(40.0).center(38.0, 38.0);
     if let Some(url) = &t.image_url {
         if let Some(bmp) = st.icon(&format!("yt:{url}")) {

@@ -61,7 +61,8 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Music => Some(Island::Pill),
+        What::Home | What::Start | What::Code | What::Clips | What::Shot => Some(Island::Pill),
+        What::Music => Some(Island::Music),
         What::Quick(_) | What::Clock => Some(Island::Status),
         _ => None,
     }
@@ -497,7 +498,7 @@ impl Overlay {
         }
 
         // Update taskbar audio visualizer (only shown when enabled and music is actively playing).
-        let viz_on = !st.cfg.bar.yt_music_widget && st.cfg.bar.visualizer && st.track.as_ref().is_some_and(|t| t.playing) && !self.kept_off && self.side.shows(Island::Apps);
+        let viz_on = st.cfg.bar.visualizer && st.music_playing() && !self.kept_off && self.side.shows(Island::Apps);
         if viz_on {
             let mode = match st.cfg.bar.visualizer_style {
                 VisualizerStyle::Glow => 0,

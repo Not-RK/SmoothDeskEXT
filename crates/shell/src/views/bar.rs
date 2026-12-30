@@ -141,6 +141,16 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Music => {
+            let tip = if let Some(t) = &st.yt_track {
+                format!("{} – {}", t.name, t.artists.join(", "))
+            } else if let Some(t) = &st.track {
+                format!("{} – {}", t.title, t.artist)
+            } else {
+                "Music".into()
+            };
+            Some((tip, Act::Toggle(What::Music)))
+        }
         Island::Status | Island::Apps | Island::Tray | Island::ShowDesktop => None,
     }
 }
@@ -422,6 +432,25 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             return;
         }
+        Island::Music => {
+            if let Some(t) = &st.yt_track {
+                let artist = t.artists.join(", ");
+                music_island(f, st, &t.name, &artist, None, st.yt_cover.as_ref().map(|k| &k.1), st.yt_playing, st.yt_cover.as_ref().and_then(|k| k.2));
+                return;
+            }
+            if st.yt_loading {
+                music_island(f, st, "Loading…", "YouTube Music", None, None, false, None);
+                return;
+            }
+            if let Some(t) = &st.track {
+                music_island(f, st, &t.title, &t.artist, Some(&t.app), st.cover.as_ref().map(|k| &k.1), t.playing, st.cover.as_ref().and_then(|k| k.2));
+                return;
+            }
+            f.x = 12.0;
+            f.icon(g::HEADPHONES, 16.0, c.dim);
+            f.gap(12.0);
+            return;
+        }
         _ => {}
     }
     f.gap(14.0);
@@ -431,7 +460,49 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
 pub fn utc(_: &State) -> i64 {
     smooth_platform::util::now()
 }
-pub fn level_color(c: &Palette, level: u8) -> Color {
+pub fn music_island(f: &mut Flow, st: &State, title: &str, artist: &str, app: Option<&str>, cover: Option<&Rc<smooth_compose::Bitmap>>, playing: bool, tint: Option<Color>) {
+    let c = f.c;
+    f.gap(8.0);
+    f.add(26.0, |ui, r| {
+        let r = r.center(26.0, 26.0);
+        if let Some(b) = cover {
+            ui.p.image(b, r, 7.0, 1.0);
+        } else if let Some(id) = app {
+            ui.picture(&IconRef::App(id.to_string()), r);
+        } else {
+            ui.p.fill(r, 7.0, c.track);
+            ui.sign(g::HEADPHONES, r.center(15.0, 15.0), 13.0, c.dim);
+        }
+    });
+    f.gap(8.0);
+    let w = f.sh.measure(title, 12.5, 600, None).0.max(f.sh.measure(artist, 11.0, 400, None).0).ceil() + 2.0;
+    let shown = w.clamp(56.0, 190.0);
+    f.add(shown, |ui, r| {
+        let full = ui.p.measure(title, 12.5, 600);
+        let (tr_r, ar_r) = if artist.is_empty() {
+            (r, None)
+        } else {
+            (rect(r.x, 4.0, r.w, 17.0), Some(rect(r.x, 20.0, r.w, 15.0)))
+        };
+        let style = Ui::style(12.5, 600, c.text, Align::Left);
+        if full > r.w && st.cfg.look.marquee && st.look.animations {
+            ui.out.marquee = Some((tr_r, title.to_string(), style));
+        } else {
+            ui.p.text(title, tr_r, style);
+        }
+        if let Some(ar) = ar_r {
+            ui.text(artist, ar, 11.0, 400, c.dim);
+        }
+    });
+    if playing {
+        f.gap(10.0);
+        let col = tint.map(|t| smooth_core::color::readable(t)).unwrap_or(c.accent);
+        f.add(24.0, |ui, r| ui.out.wave = Some((r.center(24.0, 18.0), col)));
+    }
+    f.gap(12.0);
+}
+
+fn level_color(c: &Palette, level: u8) -> Color {
     match level {
         0 => c.track,
         n => c.accent.alpha([0.35, 0.55, 0.78, 1.0][(n as usize - 1).min(3)]),

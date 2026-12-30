@@ -90,6 +90,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
+        What::Island(I::Music) => MEDIA | ICONS | VIEW,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | ICONS | LISTS | EDIT | VIEW,
         What::Clock => NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
@@ -150,6 +151,18 @@ pub fn key(st: &State, w: &What) -> Key {
             },
             String::new(),
         ),
+        What::Island(I::Music) => {
+            let s = if let Some(t) = &st.yt_track {
+                format!("yt:{}:{}", t.name, st.yt_playing)
+            } else if st.yt_loading {
+                "yt:loading".into()
+            } else if let Some(t) = &st.track {
+                format!("smtc:{}:{}", t.title, t.playing)
+            } else {
+                "idle".into()
+            };
+            (s, String::new())
+        }
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Music => ("music".into(), format!("{:?}", st.yt_tab)),

@@ -230,6 +230,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Music => tr("Music"),
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
@@ -374,12 +375,22 @@ fn rows(l: &mut List, p: Page) {
                 Act::BarMusicExpand,
             );
             if st.bar_music_open {
-                l.toggle(
-                    "YT Music Widget",
-                    "Native YouTube Music player (Win+Shift+Y); hides old Home/pill music UI",
-                    cfg.bar.yt_music_widget,
-                    |c| c.bar.yt_music_widget ^= true,
+                let island_on = cfg.bar.order.contains(&Island::Music);
+                l.switch(
+                    "Music island",
+                    "Universal bar pill for any playing media (Browser, Spotify, YT Music)",
+                    island_on,
+                    Act::Set(Rc::new(move |c| {
+                        if island_on {
+                            c.bar.order.retain(|x| *x != Island::Music);
+                        } else if !c.bar.order.contains(&Island::Music) {
+                            c.bar.order.push(Island::Music);
+                        }
+                    })),
                 );
+                if island_on {
+                    l.toggle("Hide Music island when idle", "Shows the Music island only while media is playing", cfg.bar.hide_idle_music, |c| c.bar.hide_idle_music ^= true);
+                }
                 l.toggle("Music visualizer", "Shows around the taskbar only while music is playing", cfg.bar.visualizer, |c| c.bar.visualizer ^= true);
                 if cfg.bar.visualizer {
                     l.pick("Visualizer style", "Pick how the bar reacts to live audio", picks!(cfg.bar.visualizer_style, bar.visualizer_style; "Glow" => VisualizerStyle::Glow, "Bars" => VisualizerStyle::Bars, "Wave" => VisualizerStyle::Wave, "Border" => VisualizerStyle::Border));
@@ -436,8 +447,8 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Home => {
             l.section(tr("What the pill opens"));
-            if cfg.bar.yt_music_widget {
-                l.disabled_switch(tr("Music"), "Managed by YT Music Widget under Bar");
+            if st.music_hub_active() {
+                l.disabled_switch(tr("Music"), "Shown in the Music bar island");
             } else {
                 l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             }
