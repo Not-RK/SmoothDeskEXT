@@ -503,6 +503,9 @@ impl App {
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
         match grab {
+            Grab::Sheet { .. } | Grab::SheetResize { .. } => {
+                self.shown.sheet_drag = false;
+            }
             Grab::Press { win, slot, place, label, button: b, .. } if win == h && b == button => {
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
