@@ -1,0 +1,24 @@
+name: artifact
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-artifact:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p smooth-shell
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmoothDeskEXT-dev
+          path: target/release/SmoothDeskEXT.exe
+          retention-days: 7
