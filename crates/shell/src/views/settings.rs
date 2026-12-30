@@ -78,10 +78,8 @@ pub fn draw(ui: &mut Ui, p: Page) {
         q.cut_left(11.0);
         ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
     }
-    let content_card = a.inset(12.0, 12.0);
-    ui.p.fill(content_card, 18.0, c.card.alpha(0.42));
-    ui.p.stroke(content_card, 18.0, 1.0, c.line);
-    let mut a = content_card.inset(18.0, 14.0);
+    ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
+    let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head, 20.0, 600, c.text);

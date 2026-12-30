@@ -1,5 +1,24 @@
 # Changes
 
+## 1.1.1
+
+### New
+
+- Universal `Music` bar island (`Island::Music`) with compact Headphones idle icon (and `Hide Music island when idle` option) plus Hover-to-Peek (`220ms`) into the unified `What::Music` hub (top mini-player for Browser/SMTC or YT Music + YouTube Music search/results/queue/lyrics below).
+- Resizable Settings sheet (right/bottom edge + bottom-right corner grip with live content reflow) and non-topmost behavior so normal app popups can appear above Settings.
+- Spinning Wi-Fi Refresh icon in Quick Settings (`0%` idle CPU).
+
+### Better
+
+- Removed the legacy `Music` and `Music Bridge` rows from `Settings -> Home panel` so all music controls live under `Settings -> Bar -> Music`.
+- Added `.github/workflows/artifact.yml` for on-demand `SmoothDeskEXT-dev` builds.
+
+### Fixed
+
+- Greeting `Pill` no longer shows duplicate `Pill::Media` when `Island::Music` or `YT Music Widget` is active.
+- Taskbar audio visualizer now animates reliably for YT Music (`mpv`) and third-party/browser players.
+- Wallhaven wallpapers now apply reliably from background download threads (COM initialization + `SPI_SETDESKWALLPAPER` fallback).
+
 ## 1.1.0
 
 ### New
