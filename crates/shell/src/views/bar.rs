@@ -325,7 +325,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             if let Some(b) = &st.battery {
                 f.gap(4.0);
-                chunk_alt(f, tr("Quick settings"), percent(b.percent), Act::Toggle(What::Quick(Quick::Main)), Menu::Battery, 5.0, &mut |f| {
+                chunk_alt(f, tr("Quick settings"), smooth_core::i18n::percent(b.percent), Act::Toggle(What::Quick(Quick::Main)), Menu::Battery, 5.0, &mut |f| {
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
                     f.gap(3.0);
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
