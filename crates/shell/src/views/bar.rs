@@ -460,7 +460,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
 pub fn utc(_: &State) -> i64 {
     smooth_platform::util::now()
 }
-pub fn music_island(f: &mut Flow, st: &State, title: &str, artist: &str, app: Option<&str>, cover: Option<&Rc<smooth_compose::Bitmap>>, playing: bool, tint: Option<Color>) {
+pub fn music_island(f: &mut Flow, st: &State, title: &str, artist: &str, app: Option<&str>, cover: Option<&std::rc::Rc<smooth_compose::Bitmap>>, playing: bool, tint: Option<Color>) {
     let c = f.c;
     f.gap(8.0);
     f.add(26.0, |ui, r| {
@@ -502,7 +502,7 @@ pub fn music_island(f: &mut Flow, st: &State, title: &str, artist: &str, app: Op
     f.gap(12.0);
 }
 
-fn level_color(c: &Palette, level: u8) -> Color {
+pub fn level_color(c: &Palette, level: u8) -> Color {
     match level {
         0 => c.track,
         n => c.accent.alpha([0.35, 0.55, 0.78, 1.0][(n as usize - 1).min(3)]),

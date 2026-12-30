@@ -228,13 +228,9 @@ fn smtc_now_playing(ui: &mut Ui, r: Rect) {
         mid.cut_left(28.0);
     }
     mid.cut_left(10.0);
-    if t.can_play_pause {
-        let pp = if t.playing { g::PAUSE } else { g::PLAY };
-        let pp_label = if t.playing { "Pause" } else { "Play" };
-        ui.icon_button(mid.cut_left(38.0), pp, pp_label, Act::Media(Cmd::PlayPause));
-    } else {
-        mid.cut_left(38.0);
-    }
+    let pp = if t.playing { g::PAUSE } else { g::PLAY };
+    let pp_label = if t.playing { "Pause" } else { "Play" };
+    ui.icon_button(mid.cut_left(38.0), pp, pp_label, Act::Media(Cmd::Toggle));
     mid.cut_left(10.0);
     if t.can_next {
         ui.icon_button(mid.cut_left(28.0), g::NEXT, "Next", Act::Media(Cmd::Next));
