@@ -32,11 +32,17 @@
 ### Live State (both agents update after each task)
 - **Last updated:** 2026-12-30 (IST)
 - **Last agent:** Antigravity
-- **Latest release:** `v1.0.10` at `a8eac89` (CI + release green); `main` prepared for `1.1.0`
-- **Current task/branch:** `main` — merged `integration/next-build` and bumped `1.1.0` (awaiting user confirmation to tag `v1.1.0`)
-- **Done on `main`:** merged `integration/next-build` (`81882a6`: upstream `v1.0.5` sync + LastWave YT Music widget), bumped `Cargo.toml` + `Cargo.lock` to `1.1.0`, updated `CHANGELOG.md`.
-- **Next task:** push `v1.1.0` tag ONLY after explicit user confirmation.
-- **Do not touch:** `v1.0.10` tag; releases/tags without explicit user confirmation.
+- **Latest release:** `v1.1.0` at `5689a99` (release run `52742067904` green); `main` verified at `d93484a` (CI `52755564589` + artifact `52755570164` green)
+- **Current task/branch:** `main` — post-`v1.1.0` polish & fixes verified locally via `SmoothDeskEXT-dev` artifact
+- **Done on `main`:**
+  - `v1.1.0` released (`5689a99`): merged `integration/next-build` (upstream `v1.0.5` sync + LastWave YT Music widget).
+  - Universal `Island::Music` + unified `What::Music` Hub (`1018dc3`, `5483116`), plus `state.rs` duplicate `Pill::Media` fix (`6885d40`).
+  - Hover-to-Peek on `Island::Music` + Spinning Wi-Fi Refresh icon (`ecfba87`, `e44fd32`).
+  - Resizable & non-topmost `Settings` sheet with live content reflow + removed `Music` / `Music Bridge` from `Page::Home` + Visualizer fix for `mpv`/YT Music & third-party players (`6885d40`).
+  - Wallhaven `wallpaper::set()` worker-thread COM init + `SPI_SETDESKWALLPAPER` fallback (`d93484a`).
+  - Added `.github/workflows/artifact.yml` (`0327954`) for on-demand `SmoothDeskEXT-dev` builds.
+- **Next task:** bump `1.1.1` + `CHANGELOG.md` + tag `v1.1.1` ONLY after explicit user confirmation (or address `Bored008` PR #2/`README.md` refresh if requested).
+- **Do not touch:** `v1.0.10` / `v1.1.0` tags; releases/tags/version bumps without explicit user confirmation.
 
 ### Phase 2 Handoff — LastWave engine + native Music Widget (branch `integration/next-build`)
 - **Single source of truth:** `origin/integration/next-build` (NOT `main`). `main` and `v1.0.10` stay untouched until the final pass.
