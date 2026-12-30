@@ -131,6 +131,28 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Start => vec![
+            i(g::APPS, "Installed apps", Act::Url("ms-settings:appsfeatures".into())),
+            i(g::DEVICES, "Mobility Center", Act::Run("mblctr.exe".into(), false)),
+            i(g::POWER, "Power Options", Act::Url("ms-settings:powersleep".into())),
+            i(g::PULSE, "Event Viewer", Act::Run("eventvwr.msc".into(), false)),
+            i(g::SYSTEM, "System", Act::Url("ms-settings:about".into())),
+            i(g::DEVICES, "Device Manager", Act::Run("devmgmt.msc".into(), false)),
+            i(g::ETHERNET, "Network Connections", Act::Run("ncpa.cpl".into(), false)),
+            i(g::DISK, "Disk Management", Act::Run("diskmgmt.msc".into(), false)),
+            i(g::TOOLS, "Computer Management", Act::Run("compmgmt.msc".into(), false)),
+            i(g::PROMPT, "Terminal", Act::Run("wt.exe".into(), false)),
+            i(g::SHIELD, "Terminal (Admin)", Act::Run("wt.exe".into(), true)),
+            None,
+            i(g::SPEED, "Task Manager", Act::Tasks),
+            i(g::SETTINGS, "Settings", Act::Url("ms-settings:".into())),
+            i(g::FOLDER, "File Explorer", Act::Files),
+            i(g::SEARCH, "Search", Act::Open(What::Find)),
+            i(g::PROMPT, "Run", Act::Run("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}".into(), false)),
+            None,
+            i(g::POWER, "Shut down or sign out  ›", Act::Open(What::Menu(Menu::Power))),
+            i(g::WINDOW, "Desktop", Act::ShowDesktop),
+        ],
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),

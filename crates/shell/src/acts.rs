@@ -124,6 +124,10 @@ impl App {
                 self.st.folder_view = name;
                 self.dirty |= topic::VIEW;
             }
+            Act::StartView => {
+                self.st.start_grid = !self.st.start_grid;
+                self.dirty |= topic::VIEW;
+            }
             Act::GroupPin(id, name) => {
                 if self.panel() != Some(&What::Start) { self.open(What::Start, None, None); }
                 self.st.drafts.remove(&Field::Search);

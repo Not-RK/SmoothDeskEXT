@@ -68,7 +68,8 @@ fn find(name: &str) -> Option<PathBuf> {
         Some("exe" | "msc" | "cpl") => name.to_string(),
         _ => format!("{name}.exe"),
     };
-    [windows.join("System32"), windows].into_iter().map(|d| d.join(&file)).find(|p| p.is_file())
+    let apps = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Microsoft").join("WindowsApps"));
+    [Some(windows.join("System32")), Some(windows), apps].into_iter().flatten().map(|d| d.join(&file)).find(|p| p.is_file())
 }
 fn split(line: &str) -> (&str, &str) {
     line.trim().split_once(char::is_whitespace).map_or((line.trim(), ""), |(a, b)| (a, b.trim()))
@@ -88,7 +89,7 @@ fn command(line: &str) -> Option<(String, String)> {
     Some((path, args.to_string()))
 }
 pub fn run(line: &str, admin: bool) -> bool {
-    let Some((what, args)) = command(line) else { return false };
+    let Some((what, args)) = command(line).or_else(|| line.eq_ignore_ascii_case("wt.exe").then(|| command("powershell.exe")).flatten()) else { return false };
     // Consoles start where the Run window starts them.
     util::run_in(&what, &args, admin, &std::env::var("USERPROFILE").unwrap_or_default())
 }

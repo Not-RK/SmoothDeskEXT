@@ -4,6 +4,7 @@
 
 ### New
 
+- Windows 11-style Start Menu layout (compact `640px` panel with 4×4 Pinned grid, alphabetical `All apps` `View: List` / `Grid` toggle, and quick footer icons for Documents, Downloads, File Explorer, Settings, Lock, Power) + native `Win+X` right-click menu on the Start button.
 - Universal `Music` bar island (`Island::Music`) with compact Headphones idle icon (and `Hide Music island when idle` option) plus Hover-to-Peek (`220ms`) into the unified `What::Music` hub (top mini-player for Browser/SMTC or YT Music + YouTube Music search/results/queue/lyrics below).
 - Resizable Settings sheet (right/bottom edge + bottom-right corner grip with live content reflow) and non-topmost behavior so normal app popups can appear above Settings.
 - Spinning Wi-Fi Refresh icon in Quick Settings (`0%` idle CPU).

@@ -5,8 +5,10 @@ use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
-const COLS: usize = 6;
-const TILE: f32 = 92.0;
+const COLS: usize = 4;
+const TILE: f32 = 88.0;
+const APP_HDR: f32 = 26.0;
+const APP_ROW: f32 = 38.0;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
@@ -75,12 +77,40 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
-    let pins = tiles(st).len().div_ceil(COLS).clamp(1, 3) as f32;
+    let pins = tiles(st).len().div_ceil(COLS).clamp(1, 4) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
+    let apps = if listed(st).is_empty() { 0.0 } else if st.start_grid { 34.0 + 2.0 * TILE } else { 34.0 + 180.0 };
     let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
     (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+}
+
+fn grouped_apps(st: &State) -> Vec<(char, Vec<&smooth_platform::apps::App>)> {
+    let mut apps: Vec<&smooth_platform::apps::App> = listed(st).iter().collect();
+    apps.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    let mut groups: Vec<(char, Vec<&smooth_platform::apps::App>)> = vec![];
+    for app in apps {
+        let ch = app.name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_ascii_uppercase()).filter(|c| c.is_ascii_alphabetic()).unwrap_or('#');
+        if let Some(last) = groups.last_mut().filter(|(k, _)| *k == ch) {
+            last.1.push(app);
+        } else {
+            groups.push((ch, vec![app]));
+        }
+    }
+    groups
+}
+
+fn all_apps_height(st: &State) -> f32 {
+    let apps = listed(st);
+    if apps.is_empty() {
+        return 0.0;
+    }
+    if st.start_grid {
+        34.0 + apps.len().div_ceil(COLS) as f32 * TILE
+    } else {
+        let groups = grouped_apps(st);
+        34.0 + groups.len() as f32 * APP_HDR + apps.len() as f32 * APP_ROW
+    }
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -101,10 +131,10 @@ pub fn draw(ui: &mut Ui) {
     let list = 30.0
         + tiles(st).len().div_ceil(COLS).max(1) as f32 * TILE
         + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
+        + all_apps_height(st);
     ui.out.body = Some((a, list));
 
-    let me = foot.cut_left(260.0);
+    let me = foot.cut_left(240.0);
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
     ui.p.fill(pic, 15.0, c.accent);
     let name = st.name();
@@ -118,10 +148,13 @@ pub fn draw(ui: &mut Ui) {
         (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
         (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
         (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
+        (g::FOLDER, "File Explorer", Act::Files),
+        (g::DOWN, "Downloads", Act::Url("shell:Downloads".into())),
+        (g::FILE, "Documents", Act::Url("shell:Personal".into())),
     ] {
-        let b = foot.cut_right(40.0).center(36.0, 36.0);
-        ui.sign(gl, b, 16.0, c.dim);
-        ui.spot(b, l, 18.0, act).tip = Some(l.into());
+        let b = foot.cut_right(36.0).center(34.0, 34.0);
+        ui.sign(gl, b, 15.5, c.dim);
+        ui.spot(b, l, 17.0, act).tip = Some(l.into());
     }
 }
 fn recent(st: &State) -> usize {
@@ -192,11 +225,36 @@ pub fn body(ui: &mut Ui) {
     }
     // The list takes a moment after the start.
     if !listed(st).is_empty() {
-        ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
-    }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, &app.id);
+        let mut hdr = a.cut_top(34.0).inset(6.0, 0.0);
+        let view_label = if st.start_grid { "View: Grid" } else { "View: List" };
+        let bw = ui.p.measure(view_label, 11.5, 500) + 20.0;
+        let btn = hdr.cut_right(bw).center(bw, 24.0);
+        ui.p.fill(btn, 8.0, c.track);
+        ui.spot(btn, view_label, 8.0, Act::StartView);
+        ui.center(view_label, btn, 11.5, 500, c.dim);
+        ui.text(tr("All apps"), hdr, 13.0, 600, c.dim);
+        if st.start_grid {
+            for row in listed(st).chunks(COLS) {
+                for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+                    tile(ui, r, &app.id);
+                }
+            }
+        } else {
+            for (letter, apps) in grouped_apps(st) {
+                let mut h_str = [0u8; 4];
+                let h = letter.encode_utf8(&mut h_str);
+                ui.text(h, a.cut_top(APP_HDR).inset(10.0, 0.0), 12.0, 600, c.dim);
+                for app in apps {
+                    let row = a.cut_top(APP_ROW);
+                    let mut q = row.inset(4.0, 2.0);
+                    ui.spot(q, &app.name, 10.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+                    q.cut_left(8.0);
+                    let key = st.cfg.bar.icons.get(&app.id).map_or(app.id.as_str(), |s| s.as_str());
+                    ui.picture(&IconRef::App(key.into()), q.cut_left(24.0).center(24.0, 24.0));
+                    q.cut_left(12.0);
+                    ui.text(&app.name, q, 13.0, 400, c.text);
+                }
+            }
         }
     }
 }

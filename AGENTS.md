@@ -42,6 +42,7 @@
   - Wallhaven `wallpaper::set()` worker-thread COM init + `SPI_SETDESKWALLPAPER` fallback (`d93484a`).
   - Added `.github/workflows/artifact.yml` (`0327954`) for on-demand `SmoothDeskEXT-dev` builds.
   - Removed Settings rounded content container border per user feedback and bumped `1.1.1` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`).
+  - Added Windows 11-style Start Menu (`4x4` Pinned grid, alphabetical `All apps` `View: List`/`Grid` toggle, quick footer icons) + native `Win+X` right-click menu (`Menu::Start`).
 - **Next task:** verify `v1.1.1` CI + release workflow green.
 - **Do not touch:** `v1.0.10` / `v1.1.0` tags; future releases/tags/version bumps without explicit user confirmation.
 

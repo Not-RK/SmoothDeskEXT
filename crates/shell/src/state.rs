@@ -71,6 +71,7 @@ pub enum Menu {
     Bar,
     /// The languages to choose from.
     Language,
+    Start,
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
@@ -194,6 +195,7 @@ pub enum Act {
     StartPin(String, bool),
     GroupPin(String, Option<String>),
     ViewFolder(Option<String>),
+    StartView,
     RemoveFolder(String),
     Uninstall(String),
     HideApp(String),
@@ -499,6 +501,7 @@ pub struct State {
     pub month: bool,
     pub folder_edit: Option<String>,
     pub folder_view: Option<String>,
+    pub start_grid: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -650,6 +653,7 @@ impl State {
             month: false,
             folder_edit: None,
             folder_view: None,
+            start_grid: false,
             drafts: Default::default(),
             field: None,
             results: vec![],
