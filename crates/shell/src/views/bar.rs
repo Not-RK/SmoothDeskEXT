@@ -281,18 +281,21 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::ShowDesktop => return,
         Island::Status => {
             f.gap(4.0);
-            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+            let chunk_alt = |f: &mut Flow, label: &str, detail: String, act: Act, alt: Menu, pad: f32, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
-                f.gap(9.0);
+                f.gap(pad);
                 draw(f);
-                f.gap(9.0);
+                f.gap(pad);
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
-                    s.alt = Act::Open(What::Menu(Menu::Bar));
+                    s.alt = Act::Open(What::Menu(alt));
                     s.detail = detail;
                 }
+            };
+            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+                chunk_alt(f, label, detail, act, Menu::Bar, 9.0, draw);
             };
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
@@ -301,26 +304,33 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
+            if !st.in_use.microphone.is_empty() || !st.in_use.camera.is_empty() {
+                f.gap(5.0);
                 if !st.in_use.microphone.is_empty() {
                     f.icon(g::MIC, 13.0, c.warn);
-                    f.gap(7.0);
+                    f.gap(5.0);
                 }
                 if !st.in_use.camera.is_empty() {
                     f.icon(g::CAMERA, 13.0, c.good);
-                    f.gap(7.0);
+                    f.gap(5.0);
                 }
+            }
+            let net_now = if st.net.name.is_empty() { tr("Not connected").to_string() } else { st.net.name.clone() };
+            chunk_alt(f, tr("Quick settings"), net_now, Act::Toggle(What::Quick(Quick::Main)), Menu::Net, 5.0, &mut |f| {
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
+            });
+            f.gap(4.0);
+            chunk_alt(f, tr("Quick settings"), percent(st.sound.volume), Act::Toggle(What::Quick(Quick::Main)), Menu::Sound, 5.0, &mut |f| {
                 f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
-                if let Some(b) = &st.battery {
-                    f.gap(8.0);
+            });
+            if let Some(b) = &st.battery {
+                f.gap(4.0);
+                chunk_alt(f, tr("Quick settings"), percent(b.percent), Act::Toggle(What::Quick(Quick::Main)), Menu::Battery, 5.0, &mut |f| {
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
                     f.gap(3.0);
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
-                }
-            });
+                });
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Date and time"), now, Act::Toggle(What::Clock), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);

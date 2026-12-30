@@ -43,7 +43,8 @@
   - Added `.github/workflows/artifact.yml` (`0327954`) for on-demand `SmoothDeskEXT-dev` builds.
   - Removed Settings rounded content container border per user feedback and bumped `1.1.1` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`).
   - Added Windows 11-style Start Menu (`4x4` Pinned grid, alphabetical `All apps` `View: List`/`Grid` toggle, quick footer icons) + native `Win+X` right-click menu (`Menu::Start`).
-- **Next task:** verify `v1.1.1` CI + release workflow green.
+  - Added individual Windows 11-style right-click menus on Status pill icons (`Menu::Net`, `Menu::Sound`, `Menu::Battery`).
+- **Next task:** verify CI green on `main` (`Menu::Net`/`Sound`/`Battery`); wait for user confirmation before `v1.1.2`.
 - **Do not touch:** `v1.0.10` / `v1.1.0` tags; future releases/tags/version bumps without explicit user confirmation.
 
 ### Phase 2 Handoff — LastWave engine + native Music Widget (branch `integration/next-build`)

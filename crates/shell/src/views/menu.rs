@@ -153,6 +153,20 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::POWER, "Shut down or sign out  ›", Act::Open(What::Menu(Menu::Power))),
             i(g::WINDOW, "Desktop", Act::ShowDesktop),
         ],
+        Menu::Net => vec![
+            i(g::TOOLS, "Diagnose network problems", Act::Url("ms-settings:network-troubleshoot".into())),
+            i(g::SPEED, "Perform speed test", Act::Url("https://fast.com".into())),
+            i(g::SETTINGS, "Network and Internet settings", Act::Url("ms-settings:network".into())),
+        ],
+        Menu::Sound => vec![
+            i(g::TOOLS, "Troubleshoot sound problems", Act::Url("ms-settings:troubleshoot".into())),
+            None,
+            i(g::SETTINGS, "Open volume mixer", Act::Url("ms-settings:apps-volume".into())),
+            i(g::SETTINGS, "Sound settings", Act::Url("ms-settings:sound".into())),
+        ],
+        Menu::Battery => vec![
+            i(g::SETTINGS, "Power and sleep settings", Act::Url("ms-settings:powersleep".into())),
+        ],
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),

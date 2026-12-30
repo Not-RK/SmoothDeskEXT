@@ -72,6 +72,9 @@ pub enum Menu {
     /// The languages to choose from.
     Language,
     Start,
+    Net,
+    Sound,
+    Battery,
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
