@@ -30,22 +30,16 @@
 - **Privacy:** never commit personal paths, usernames, SSIDs, tokens, or secrets.
 
 ### Live State (both agents update after each task)
-- **Last updated:** 2026-12-30 (IST)
+- **Last updated:** 2026-12-31 (IST)
 - **Last agent:** Antigravity
-- **Latest release:** `v1.1.2` (releasing from `main` with `CHANGELOG.md` + OTA)
-- **Current task/branch:** `main` — `1.1.2` release (Status pill individual right-click menus)
+- **Latest release:** `v1.1.2` (on `main`; `v1.2.0` pending user confirmation)
+- **Current task/branch:** `main` — Batch 1 + Batch 2 upstream sync merged (`ci.yml` green)
 - **Done on `main`:**
-  - `v1.1.0` released (`5689a99`): merged `integration/next-build` (upstream `v1.0.5` sync + LastWave YT Music widget).
-  - Universal `Island::Music` + unified `What::Music` Hub (`1018dc3`, `5483116`), plus `state.rs` duplicate `Pill::Media` fix (`6885d40`).
-  - Hover-to-Peek on `Island::Music` + Spinning Wi-Fi Refresh icon (`ecfba87`, `e44fd32`).
-  - Resizable & non-topmost `Settings` sheet with live content reflow + corner resize grip dots + removed `Music` / `Music Bridge` from `Page::Home` + Visualizer fix for `mpv`/YT Music & third-party players (`6885d40`, `0f8b9fb`, `9c24170`).
-  - Wallhaven `wallpaper::set()` worker-thread COM init + `SPI_SETDESKWALLPAPER` fallback (`d93484a`).
-  - Added `.github/workflows/artifact.yml` (`0327954`) for on-demand `SmoothDeskEXT-dev` builds.
-  - Removed Settings rounded content container border per user feedback and bumped `1.1.1` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`).
-  - Added Windows 11-style Start Menu (`4x4` Pinned grid, alphabetical `All apps` `View: List`/`Grid` toggle, quick footer icons) + native `Win+X` right-click menu (`Menu::Start`).
-  - Added individual Windows 11-style right-click menus on Status pill icons (`Menu::Net`, `Menu::Sound`, `Menu::Battery`).
-- **Next task:** verify CI green on `main` (`Menu::Net`/`Sound`/`Battery`); wait for user confirmation before `v1.1.2`.
-- **Do not touch:** `v1.0.10` / `v1.1.0` tags; future releases/tags/version bumps without explicit user confirmation.
+  - `v1.1.0`, `v1.1.1`, `v1.1.2` released; `README.md` updated (`12943ec`).
+  - **Batch 1 (`0b57762`):** Settings Search, Bluetooth Quick Connect + colored battery %, Lock Islands + Same Height, Round Corners Slider, Explorer Speedups & Crash-Safe Screenshots.
+  - **Batch 2 (`feat/upstream-sync-b2` merged to `main`, CI `52936673120` green):** Battery Icon Styles, Custom Clock & Seconds Preview, Discord/Electron Notification Deep-Link, Windows Account DP, Full-Width Glass Bar Strip, Expanded 46-page Windows 11 Settings Search (`EXTRA_PAGES`), and 4×4 Start Drag-and-Drop Folders (`StartPins`, `StartFolder` sheet, `Field::FolderName`).
+- **Next task:** Wait for user confirmation on `v1.2.0` OTA release or Batch 3 upstream sync.
+- **Do not touch:** `v1.0.10` / `v1.1.0` / `v1.1.1` / `v1.1.2` tags; future releases/tags/version bumps without explicit user confirmation.
 
 ### Phase 2 Handoff — LastWave engine + native Music Widget (branch `integration/next-build`)
 - **Single source of truth:** `origin/integration/next-build` (NOT `main`). `main` and `v1.0.10` stay untouched until the final pass.
