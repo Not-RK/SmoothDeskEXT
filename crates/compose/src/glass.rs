@@ -216,6 +216,8 @@ pub struct Glass {
     coming: Cell<Option<Instant>>,
     /// Of the glass and its rim, as last told: top to bottom, twice.
     colours: Cell<Option<[Color; 4]>>,
+    /// Only what is on it is shown: no glass of its own while it sits in a merged dock.
+    bare: Cell<bool>,
 }
 
 /// How long glass that has just come is still painted as a whole.
@@ -321,6 +323,7 @@ impl Glass {
             live: Cell::new(false),
             coming: Cell::new(None),
             colours: Cell::new(None),
+            bare: Cell::new(false),
         })
     }
 
@@ -537,16 +540,53 @@ impl Glass {
             self.wake(false)?;
         }
         self.shadows.replace(Some(s.shadows.clone()));
+        self.tint.SetIsVisible(!self.bare.get())?;
+        if self.bare.get() {
+            self.hide_body()?;
+        }
         self.shade()
+    }
+    /// Show only what is on it, with no glass of its own: the merged dock draws the glass.
+    /// Turning it off leaves restoring the glass to the caller (`style`). Returns whether it changed.
+    pub fn set_bare(&self, on: bool) -> bool {
+        if self.bare.replace(on) == on {
+            return false;
+        }
+        if on {
+            let _ = self.hide_body();
+        } else {
+            // `style` brings back the rest; an island always shows its rim.
+            let _ = self.rim.SetIsVisible(true);
+        }
+        true
+    }
+    fn hide_body(&self) -> Result<()> {
+        self.wake(false)?;
+        self.backdrop.SetIsVisible(false)?;
+        self.tint.SetIsVisible(false)?;
+        self.still.SetIsVisible(false)?;
+        self.rim.SetIsVisible(false)?;
+        self.shadow.SetIsVisible(false)?;
+        self.halo.SetIsVisible(false)?;
+        if let Some(f) = &*self.frost.borrow() {
+            f.SetIsVisible(false)?;
+        }
+        Ok(())
     }
     /// The shadow of what the glass has turned into.
     pub fn recast(&self, cast: Cast, size: f32) -> Result<()> {
         if self.cast.replace((cast, size)) == (cast, size) {
             return Ok(());
         }
+        if self.bare.get() {
+            return Ok(());
+        }
         self.shade()
     }
     fn shade(&self) -> Result<()> {
+        if self.bare.get() {
+            return Ok(());
+        }
         let (cast, size) = self.cast.get();
         let shadows = self.shadows.borrow();
         let Some((picture, reach, inset)) = shadows.as_ref().map(|s| &s[cast as usize]) else { return Ok(()) };
@@ -658,6 +698,7 @@ impl Glass {
         self.values.borrow().iter().map(|v| v.left(now, 1.0)).max().unwrap_or_default()
     }
     pub fn panel_rim(&self, visible: bool) {
+        let visible = visible && !self.bare.get();
         // The nine-grid shadow overlaps the panel by several pixels. An opaque
         // opening frame used to cover that band, but the live underlay cannot.
         if self.rim.IsVisible().ok() != Some(visible) {
@@ -730,13 +771,16 @@ impl Glass {
         if self.calm.replace(on) == on {
             return Ok(());
         }
+        if self.bare.get() {
+            return Ok(());
+        }
         fade(&self.still, None, self.wall_alpha(), time, delay)
     }
     /// Have all of a live glass repainted for as long as a part of it changes, for the same reason.
     pub fn renew(&self, time: Duration) -> Result<()> {
         let now = Instant::now();
         // While it fades, all of it is repainted anyway.
-        if !self.live.get() || self.calm.get() || self.leaving() || self.coming.get().is_some_and(|t| now < t) {
+        if !self.live.get() || self.calm.get() || self.leaving() || self.bare.get() || self.coming.get().is_some_and(|t| now < t) {
             return Ok(());
         }
         // Too little to see, enough to count as a change.
@@ -746,7 +790,7 @@ impl Glass {
     /// as it happens to be repainting, so the colour jumps with whatever changes nearby. While this
     /// is on, the whole surrounding is always repainted. Only for glass that is open for a moment.
     pub fn wake(&self, on: bool) -> Result<()> {
-        let on = on && self.live.get();
+        let on = on && self.live.get() && !self.bare.get();
         if self.awake.replace(on) == on {
             return Ok(());
         }

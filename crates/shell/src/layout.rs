@@ -10,6 +10,15 @@ use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
+/// Whether the islands of this bar share one glass dock with no space between them.
+/// Only a bar lying along an edge: an upright bar keeps its separate islands.
+pub fn merged(st: &State) -> bool {
+    st.cfg.bar.merged_dock && !st.cfg.bar.edge.upright()
+}
+/// The space between two islands on the bar.
+pub fn gap(st: &State) -> f32 {
+    if merged(st) { 0.0 } else { GAP }
+}
 pub fn bar_depth(st: &State) -> f32 {
     bar::pill_h(st) + f32::from(st.cfg.bar.edge_gap)
 }
@@ -27,6 +36,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let hide_music = st.cfg.bar.hide_idle_music && !st.music_playing() && grown.is_none_or(|g| g.0 != Island::Music);
     let order = &st.cfg.bar.order;
     let edge = st.cfg.bar.edge;
+    let spacing = gap(st);
     let (width, grown) = (edge.turn((ctx.w, ctx.h)).0, grown.filter(|_| !edge.upright()));
     let long = |ctx: Ctx, i: Island| match i {
         Island::Pill if edge.upright() => bar::pill_slot(st, sh),
@@ -40,7 +50,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
-        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
+        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + spacing).sum();
         let (least, room) = (10.0 + bar::SLOT, width - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
@@ -58,12 +68,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let lay = |items: &[Item<Island>]| match items.iter().position(|i| i.kind == Island::Pill).filter(|_| st.cfg.bar.locked) {
         Some(at) => {
             let off = st.held.iter().find(|h| h.0 == ctx.monitor).map(|h| h.1).unwrap_or_else(|| {
-                let free = row(items, width, GAP);
+                let free = row(items, width, spacing);
                 free.get(at).map_or(0.0, |p| p.x + p.w / 2.0 - width / 2.0)
             });
-            row_around(items, at, off, bar::rest(st, sh), width, GAP, MARGIN)
+            row_around(items, at, off, bar::rest(st, sh), width, spacing, MARGIN)
         }
-        None => row(items, width, GAP),
+        None => row(items, width, spacing),
     };
     let mut placed = lay(&items);
 
@@ -75,9 +85,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             Ordering::Equal => 0.5,
             Ordering::Greater => 0.0,
         };
-        placed = grow(&placed, i, s.0, hold, width, GAP, MARGIN);
+        placed = grow(&placed, i, s.0, hold, width, spacing, MARGIN);
     }
-    let gap = f32::from(st.cfg.bar.edge_gap);
+    let edge_gap = f32::from(st.cfg.bar.edge_gap);
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { bar::pill_h(st) } else { bar::H };
         let deep = match grown {
@@ -88,14 +98,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         // A taller pill, with a notification, keeps to the edge of its neighbours.
         let rest = if p.kind == Island::Pill && deep > rest && grown.is_none_or(|g| g.0 != p.kind) { bar::H } else { rest };
         // Panels grow away from the edge.
-        (p.kind, edge.place((ctx.w, ctx.h), Seat { at: p.x, len: p.w, off: gap + (bar::PILL_H - rest) / 2.0, deep }))
+        (p.kind, edge.place((ctx.w, ctx.h), Seat { at: p.x, len: p.w, off: edge_gap + (bar::PILL_H - rest) / 2.0, deep }))
     };
     let mut out: Vec<_> = placed.into_iter().map(place).collect();
     if let Some((_, r)) = out.iter_mut().find(|p| p.0 == Island::Pill && st.pill_lies()) {
         // It reaches over the windows as far as it needs to, around its place in the column, so it moves nobody.
         let (len, deep) = edge.turn(bar::size(st, sh, *ctx, Island::Pill));
         let at = (edge.seat((ctx.w, ctx.h), *r).middle() - len / 2.0).round();
-        *r = edge.place((ctx.w, ctx.h), Seat { at, len, off: gap, deep });
+        *r = edge.place((ctx.w, ctx.h), Seat { at, len, off: edge_gap, deep });
     }
     out
 }
@@ -193,6 +203,22 @@ mod tests {
         }
         let width = bar::size(&st, &sh, ctx, Island::Tray).0;
         assert!(width > 42.0 && width <= ctx.w * 0.2);
+    }
+
+    #[test]
+    fn merged_dock_keeps_horizontal_bars_together_and_upright_bars_apart() {
+        let sh = shared();
+        for edge in Edge::ALL.iter().copied() {
+            let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            st.cfg.bar.edge = edge;
+            st.cfg.bar.merged_dock = true;
+            assert_eq!(merged(&st), !edge.upright());
+            assert_eq!(gap(&st), if edge.upright() { GAP } else { 0.0 });
+            let row = islands(&st, &sh, &mut ctx, None);
+            for (i, r) in &row {
+                assert!(r.x >= 0.0 && r.right() <= ctx.w && r.y >= 0.0 && r.bottom() <= ctx.h, "{i:?} {r:?} on {edge:?}");
+            }
+        }
     }
 
     #[test]

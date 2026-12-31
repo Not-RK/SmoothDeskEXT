@@ -165,10 +165,30 @@ pub fn rest(st: &State, sh: &Shared) -> f32 {
     pill(&mut f, st);
     f.x.ceil()
 }
+/// Whether an island that is on the bar comes before `i` in the user's order.
+fn has_island_before(st: &State, ctx: Ctx, i: Island) -> bool {
+    let hide_pill = st.cfg.bar.hide_idle_pill && st.pill() == Pill::Idle;
+    let hide_music = st.cfg.bar.hide_idle_music && !st.music_playing();
+    let tray_empty = tray_on_bar(st, ctx).is_empty();
+    st.cfg.bar.order.iter().take_while(|o| **o != i).any(|o| match o {
+        Island::ShowDesktop => false,
+        Island::Pill if hide_pill => false,
+        Island::Music if hide_music => false,
+        Island::Tray if tray_empty => false,
+        _ => true,
+    })
+}
+
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx) = (ui.st, ui.ctx);
     let sh = ui.p.shared();
     ui.bar = true;
+    // In a merged dock a thin line separates neighbouring islands; the dock glass is theirs.
+    if crate::layout::merged(st) && has_island_before(st, ctx, i) {
+        let a = ui.p.area();
+        let c = ui.c;
+        ui.p.fill(rect(a.x + 0.5, a.cy() - 10.0, 1.0, 20.0), 0.5, c.line);
+    }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h.min(a.w) / 2.0, whole.1);

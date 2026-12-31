@@ -160,6 +160,8 @@ pub struct Overlay {
     /// The islands, and what opens above them.
     bars: ContainerVisual,
     band: Option<Glass>,
+    /// One glass pill behind all the islands while they are merged into a dock.
+    dock: Option<Glass>,
     pub filled: bool,
     panels: ContainerVisual,
     touch: Touch,
@@ -242,6 +244,7 @@ impl Overlay {
             _target: target,
             bars,
             band: None,
+            dock: None,
             filled: false,
             panels,
             touch,
@@ -373,6 +376,9 @@ impl Overlay {
         if let Some(b) = &self.band {
             b.style(&self.style, &st.pal, Duration::from_millis(200))?;
         }
+        if let Some(d) = &self.dock {
+            d.style(&self.style, &st.pal, Duration::from_millis(200))?;
+        }
         self.target = None;
         Ok(())
     }
@@ -382,6 +388,9 @@ impl Overlay {
         for surface in self.bar.iter_mut().map(|(_, surface)| surface)
             .chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             surface.retint(&cx)?;
+        }
+        if let Some(d) = &self.dock {
+            d.retint(&st.pal, Duration::from_millis(70))?;
         }
         Ok(())
     }
@@ -484,6 +493,7 @@ impl Overlay {
         let clear = !self.under && st.cfg.bar.hide == Hide::Never && self.side == Side::Here && !self.alone;
         let calm = |w: &What| clear && matches!(w, What::Island(_));
         let unseen = std::mem::take(&mut self.unseen);
+        let merged = layout::merged(st);
 
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
@@ -500,6 +510,11 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    // In a merged dock the islands draw no glass of their own; the dock does.
+                    let bare = merged && matches!(what, What::Island(_));
+                    if s.glass.set_bare(bare) && !bare {
+                        s.glass.style(&self.style, &st.pal, Duration::ZERO)?;
+                    }
                     // Opening, it is live at once: the pill looks the same either way. Closing, it waits
                     // until it is small again, or the wallpaper would flash up in all of the panel.
                     let on = calm(&what);
@@ -523,6 +538,9 @@ impl Overlay {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge, false)?;
                     // The pills of the bar cast no shadow.
                     s.glass.flat()?;
+                    if merged && matches!(what, What::Island(_)) {
+                        s.glass.set_bare(true);
+                    }
                     s.glass.calm(calm(&what), Duration::ZERO, Duration::ZERO)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
@@ -598,6 +616,49 @@ impl Overlay {
             }
         } else if let Some((_, _, _, _, prev)) = self.viz.take() {
             let _ = self.bars.Children().and_then(|c| c.Remove(&prev.visual));
+        }
+
+        // One continuous glass pill behind all the visible islands of a merged dock.
+        let mut dock_rect: Option<Rect> = None;
+        if merged {
+            for (i, s) in &self.bar {
+                if !self.side.shows(*i) || !matches!(s.what, What::Island(_)) {
+                    continue;
+                }
+                dock_rect = Some(match dock_rect {
+                    Some(r) => {
+                        let (x0, y0) = (r.x.min(s.rect.x), r.y.min(s.rect.y));
+                        rect(x0, y0, r.right().max(s.rect.right()) - x0, r.bottom().max(s.rect.bottom()) - y0)
+                    }
+                    None => s.rect,
+                });
+            }
+        }
+        if let Some(r) = dock_rect {
+            if self.dock.is_none() {
+                let d = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
+                d.style(&self.style, &st.pal, Duration::from_millis(200))?;
+                // The islands cast no shadow, and neither does the dock they sit in.
+                d.flat()?;
+                if let Some(band) = &self.band {
+                    self.bars.Children()?.InsertAbove(&d.root, &band.root)?;
+                } else {
+                    self.bars.Children()?.InsertAtBottom(&d.root)?;
+                }
+                self.dock = Some(d);
+            }
+            if let Some(d) = &self.dock {
+                let radius = (r.w.min(r.h) / 2.0).min(24.0) * smooth_compose::painter::corners() * self.scale;
+                let spring = if !st.held.is_empty() { None } else { motion.panel() };
+                d.move_to(Shape { rect: px(r, self.scale), radius }, spring)?;
+                if !d.visible() {
+                    d.show()?;
+                }
+            }
+        } else if let Some(d) = &self.dock {
+            if d.visible() {
+                d.hide()?;
+            }
         }
 
         let whole = self.whole(st);
@@ -1243,6 +1304,7 @@ impl Overlay {
             soon(s.tick(now));
         }
         soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
+        soon(self.dock.as_ref().and_then(|d| d.tick(now).ok().flatten()));
         self.leaving.retain_mut(|(s, c)| {
             let t = s.tick(now);
             soon(t);
