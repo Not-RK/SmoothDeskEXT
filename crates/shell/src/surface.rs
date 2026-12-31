@@ -1012,6 +1012,8 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
+        let (cast, size) = views::shadow(what, cx.ctx);
+        self.glass.recast(cast, size)?;
         let figures = if let What::Island(i) = what { views::bar::figures(cx.st, *i) } else { None };
         let same = figures.is_some() && figures == self.figures;
         self.figures = figures;

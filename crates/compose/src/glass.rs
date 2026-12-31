@@ -193,6 +193,8 @@ pub struct Glass {
     lifted: Cell<f32>,
     /// Which shadow, and how much larger than usual.
     cast: Cell<(Cast, f32)>,
+    /// Those there are, from the style.
+    shadows: RefCell<Option<[(CompositionBrush, f32, f32); 5]>>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -302,6 +304,7 @@ impl Glass {
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
             cast: Cell::new((Cast::Panel, 1.0)),
+            shadows: RefCell::new(None),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
             still,
@@ -522,19 +525,33 @@ impl Glass {
         rim.ColorStops()?.Append(&stop(3)?)?;
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
 
-        let (cast, size) = self.cast.get();
-        let (picture, reach, inset) = &s.shadows[cast as usize];
-        let shadow = c.CreateNineGridBrush()?;
-        shadow.SetInsets(*inset)?;
-        shadow.SetInsetScales(size)?;
-        shadow.SetSource(picture)?;
-        let r = (reach * size).round();
         let far = s.blur * 5.0;
         self.halo.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {far}, g.py - g.h * g.ay - {far}, 0)")))?)?;
         self.halo.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {0}, g.h + {0})", far * 2.0)))?)?;
         if !self.live.get() {
             self.wake(false)?;
         }
+        self.shadows.replace(Some(s.shadows.clone()));
+        self.shade()
+    }
+    /// The shadow of what the glass has turned into. A panel with that of the island it grew out of shows the island
+    /// at its foot, whose corners are not as round.
+    pub fn recast(&self, cast: Cast, size: f32) -> Result<()> {
+        if self.cast.replace((cast, size)) == (cast, size) {
+            return Ok(());
+        }
+        self.shade()
+    }
+    fn shade(&self) -> Result<()> {
+        let (cast, size) = self.cast.get();
+        let shadows = self.shadows.borrow();
+        let Some((picture, reach, inset)) = shadows.as_ref().map(|s| &s[cast as usize]) else { return Ok(()) };
+        let shadow = self.gfx.compositor.CreateNineGridBrush()?;
+        shadow.SetInsets(*inset)?;
+        shadow.SetInsetScales(size)?;
+        shadow.SetSource(picture)?;
+        let r = (reach * size).round();
+        let expr = |e: &HSTRING| self.expr(e);
         self.shadow.SetBrush(&shadow)?;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * DROP).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
