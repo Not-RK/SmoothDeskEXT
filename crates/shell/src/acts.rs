@@ -484,6 +484,10 @@ impl App {
                 }
                 self.dirty |= topic::VIEW;
             }
+            Act::AboutTip(i) => {
+                self.st.about_tip = if self.st.about_tip == Some(i) { None } else { Some(i) };
+                self.dirty |= topic::VIEW;
+            }
             Act::YtSearch => self.yt_search(self.st.draft(Field::Music).to_string()),
             Act::YtOpenSearch(q) => {
                 self.open(What::Music, None, None);

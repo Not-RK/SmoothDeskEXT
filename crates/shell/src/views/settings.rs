@@ -756,6 +756,44 @@ fn rows(l: &mut List, p: Page) {
             if !st.permanent.fixed() {
                 l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
             }
+            l.section("What's new");
+            let tips: [(&str, &str, &str, &str, Act); 4] = [
+                (
+                    "Start menu folders (4×4)",
+                    "Group pinned apps into folders by dragging · Start menu",
+                    "Open Start and drag one pinned app onto another to make a folder. Click to rename or drag out.",
+                    "Open Start",
+                    Act::Open(What::Start),
+                ),
+                (
+                    "Battery styles & custom clock",
+                    "Classic / Ring / Pill battery + clock format preview · Bar & General",
+                    "Set Battery style in Settings → Bar, or try patterns like HH:mm:ss in Settings → General.",
+                    "Open Bar",
+                    Act::Open(What::Settings(Page::Bar)),
+                ),
+                (
+                    "Touchpad gestures & upright bar",
+                    "3/4-finger swipes + Left/Right bar placement · General & Bar",
+                    "Turn on Touchpad gestures in Settings → General, or move the bar to Left/Right in Settings → Bar.",
+                    "Open General",
+                    Act::Open(What::Settings(Page::General)),
+                ),
+                (
+                    "46-page Win11 search & Quick Look",
+                    "Find Windows settings in Start + Spacebar file preview · Start & Files",
+                    "Press Alt+Space and type any setting (e.g. Touchpad, VPN). In Files, tap Space to preview.",
+                    "Try Search",
+                    Act::Open(What::Find),
+                ),
+            ];
+            for (idx, (title, sub, how, jump, act)) in tips.into_iter().enumerate() {
+                let open = st.about_tip == Some(idx);
+                l.button(title, sub, if open { "Hide" } else { "How to use" }, Act::AboutTip(idx));
+                if open {
+                    l.button("How to use", how, jump, act);
+                }
+            }
         }
     }
 }
