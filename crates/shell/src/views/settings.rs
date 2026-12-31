@@ -271,6 +271,30 @@ impl List<'_, '_, '_> {
             }
         }
     }
+    /// The clock as it will be, in a pill like the one on the bar.
+    fn clock(&mut self, format: &str) {
+        if self.find.is_some() {
+            return;
+        }
+        let st = self.ui.st;
+        let format = match format {
+            "" => match (st.h24(), st.cfg.general.show_seconds) {
+                (true, false) => "ddd d HH:nn",
+                (true, true) => "ddd d HH:nn:ss",
+                (false, false) => "ddd d h:nn tt",
+                (false, true) => "ddd d h:nn:ss tt",
+            },
+            f => f,
+        };
+        let w = super::bar::custom_clock(st, self.ui.p.shared(), None, format, rect(0.0, 0.0, 4000.0, 36.0));
+        let pill = (w + 36.0).min((self.a.w - 2.0 * ROW_PAD) * 0.72);
+        let Some(q) = self.row("Preview", "", pill) else { return };
+        let r = rect(q.right() - pill, q.cy() - 15.0, pill, 30.0);
+        let c = self.ui.c;
+        self.ui.p.fill(r, 15.0, c.track);
+        self.ui.p.stroke(r, 15.0, 1.0, c.line);
+        super::bar::custom_clock(st, self.ui.p.shared(), Some(self.ui), format, r.inset(18.0, 0.0));
+    }
     fn gap_slider(&mut self, title: &str, gap: u8, action: Slide) {
         let Some(mut q) = self.row(title, "", 224.0) else { return; };
         let value = q.cut_right(52.0);
@@ -342,7 +366,13 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
+            l.toggle("Show seconds", "", cfg.general.show_seconds, |c| c.general.show_seconds ^= true);
+            let format = smooth_core::bar_clock::pattern(st.draft(Field::ClockFormat));
+            l.field("Custom format", "Leave blank to use the clock settings above.", Field::ClockFormat, "ddd d mmm yyyy | HH:nn");
+            l.clock(format);
+            l.note("d day, m month, y year, H hour, n minute, s second. Example: dd.mm.yyyy HH:nn:ss");
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
+            l.toggle("Show your account picture", "", cfg.general.account_picture, |c| c.general.account_picture ^= true);
             l.section("Windows");
             if !p.fixed() {
                 l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
@@ -424,6 +454,11 @@ fn rows(l: &mut List, p: Page) {
                 l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             }
             l.pick(
+                "Glass strip behind the bar",
+                "One piece of glass from side to side",
+                picks!(cfg.bar.backing, bar.backing; "Off" => Backing::Off, "When a window fills the screen" => Backing::Filled, "Always" => Backing::Always),
+            );
+            l.pick(
                 tr("Hide by itself"),
                 tr("Touch the screen edge to bring it back"),
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
@@ -501,6 +536,7 @@ fn rows(l: &mut List, p: Page) {
                     l.button("One-click setup", "Download & install missing tools via winget", "Install", Act::MusicInstall);
                 }
             }
+            l.pick("Battery icon", "", picks!(cfg.bar.battery, bar.battery; "Classic" => BatteryLook::Classic, "Ring" => BatteryLook::Ring, "Rounded" => BatteryLook::Rounded));
             l.section(tr("Island order"));
             for (index, &island) in cfg.bar.order.iter().enumerate() {
                 let Some(row) = l.row(island_name(island), "", 82.0) else { continue; };

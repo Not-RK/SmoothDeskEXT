@@ -119,6 +119,7 @@ pub enum Field {
     Github,
     Calendar,
     Name,
+    ClockFormat,
     Font,
     Filter,
     /// The search in what was copied.
@@ -701,6 +702,9 @@ impl State {
     }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())
+    }
+    pub fn bar_clock(&self, format: &str) -> String {
+        smooth_core::bar_clock::display(self.now, self.h24(), self.cfg.general.show_seconds, format)
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())

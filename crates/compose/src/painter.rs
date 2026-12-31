@@ -368,6 +368,14 @@ impl<'a> Painter<'a> {
             self.dc.DrawGeometry(&g, &b, soft, &self.gfx.shared.round);
         }
     }
+    /// The same shape taken out of what is painted so far, so that the glass shows there.
+    pub fn cut(&self, points: &[(f32, f32)], soft: f32) {
+        unsafe {
+            self.dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+            self.polygon(points, soft, Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 });
+            self.dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        }
+    }
     /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&self, x: f32, y: f32, radius: f32, width: f32, from: f32, to: f32, col: Color) {

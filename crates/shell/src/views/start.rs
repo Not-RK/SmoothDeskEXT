@@ -136,10 +136,15 @@ pub fn draw(ui: &mut Ui) {
 
     let me = foot.cut_left(240.0);
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
-    ui.p.fill(pic, 15.0, c.accent);
     let name = st.name();
-    let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
-    ui.center(&initial, pic, 13.5, 600, c.on_accent);
+    match st.cfg.general.account_picture.then(|| st.icon(crate::icons::ME)).flatten() {
+        Some(b) => ui.p.image(&b, pic, 15.0, 1.0),
+        None => {
+            ui.p.fill(pic, 15.0, c.accent);
+            let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
+            ui.center(&initial, pic, 13.5, 600, c.on_accent);
+        }
+    }
     ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
     let named = (30.0 + 10.0 + ui.p.measure(name, 13.0, 600) + 14.0).min(me.w);
     ui.spot(rect(me.x - 4.0, me.y + 1.0, named + 4.0, me.h - 2.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));

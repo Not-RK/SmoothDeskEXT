@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{DiskShows, Island};
+use smooth_core::config::{BatteryLook, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -223,13 +223,74 @@ pub fn volume_glyph(st: &State) -> char {
         _ => g::VOLUME[3],
     }
 }
-pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
-    let i = (b.percent as usize + 5) / 10;
-    if b.plugged {
-        g::CHARGING[i.min(10)]
-    } else {
-        g::BATTERY[i.min(10)]
+/// How wide each look of the battery is, and how far from it its figure stands.
+fn battery_room(look: BatteryLook) -> (f32, f32) {
+    match look {
+        BatteryLook::Classic => (17.0, 3.0),
+        BatteryLook::Ring => (18.0, 5.0),
+        BatteryLook::Rounded => (25.0, 5.0),
     }
+}
+/// How full the battery is, in the look that is chosen: see `BatteryLook`. On the cable there is a bolt in it.
+pub fn battery(ui: &Ui, r: Rect, b: &smooth_platform::power::Battery) {
+    let c = ui.c;
+    let look = ui.st.cfg.bar.battery;
+    if look == BatteryLook::Classic {
+        let i = (b.percent as usize + 5) / 10;
+        let glyph = if b.plugged { g::CHARGING[i.min(10)] } else { g::BATTERY[i.min(10)] };
+        return ui.p.icon(glyph, r, r.w.min(18.0), if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+    }
+    let col = match b.percent {
+        _ if b.plugged => c.good,
+        0..=10 => c.bad,
+        11..=20 => c.warn,
+        _ => c.text,
+    };
+    if look == BatteryLook::Rounded {
+        let q = r.center(25.0, 12.0);
+        let body = rect(q.x, q.y, 22.0, q.h);
+        let full = match b.percent {
+            100.. => 1.0,
+            p => (f32::from(p) / 100.0).clamp(0.1, 0.94),
+        };
+        let rest = c.text.alpha(0.32);
+        ui.p.fill_gradient(body, 4.0, &[(0.0, col), (full, col), (full, rest), (1.0, rest)], true);
+        ui.p.fill(rect(body.right() + 1.2, q.cy() - 2.1, 1.8, 4.2), 0.9, rest);
+        if b.plugged {
+            let (x, y) = (body.cx(), body.cy());
+            let bolt = [(1.7, -6.3), (-4.0, 0.9), (-0.4, 0.9), (-1.7, 6.3), (4.0, -0.9), (0.4, -0.9)].map(|p| (x + p.0, y + p.1));
+            ui.p.cut(&bolt, 3.4);
+            ui.p.polygon(&bolt, 0.9, c.text);
+        }
+        return;
+    }
+    let q = r.center(18.0, 18.0);
+    ui.p.ring(q.cx(), q.cy(), 7.8, 2.2, f32::from(b.percent.min(100)) / 100.0, col, c.track);
+    if b.plugged {
+        let (x, y) = (q.cx(), q.cy());
+        let bolt = [(1.4, -5.0), (-3.2, 0.7), (-0.3, 0.7), (-1.4, 5.0), (3.2, -0.7), (0.3, -0.7)].map(|p| (x + p.0, y + p.1));
+        ui.p.polygon(&bolt, 0.7, c.text);
+    }
+}
+/// Measure and draw the same styled sections on the bar and in the live settings preview.
+pub(super) fn custom_clock(st: &State, sh: &Shared, ui: Option<&Ui>, format: &str, mut area: Rect) -> f32 {
+    use smooth_core::bar_clock::{display, sections, Section};
+    let start = area.x;
+    for (kind, pattern) in sections(format) {
+        if area.w <= 0.0 {
+            break;
+        }
+        let (size, weight, color) = match kind {
+            Section::Date => (13.0, 400, st.pal.dim),
+            Section::Time => (13.5, 600, st.pal.text),
+        };
+        let sample = display(st.now - st.now.rem_euclid(60) + 58, st.h24(), false, pattern);
+        let r = area.cut_left(sh.measure(&sample, size, weight, None).0.ceil() + 1.0);
+        if let Some(ui) = ui {
+            ui.text(&st.bar_clock(pattern), r, size, weight, color);
+        }
+    }
+    area.x - start
 }
 
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
@@ -334,16 +395,26 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             if let Some(b) = &st.battery {
                 f.gap(4.0);
                 chunk_alt(f, tr("Quick settings"), smooth_core::i18n::percent(b.percent), Act::Toggle(What::Quick(Quick::Main)), Menu::Battery, 5.0, &mut |f| {
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
+                    let (wide, gap) = battery_room(st.cfg.bar.battery);
+                    f.add(wide, |ui, r| battery(ui, r, b));
+                    f.gap(gap);
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 });
             }
-            let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Date and time"), now, Act::Toggle(What::Clock), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+            let g = &st.cfg.general;
+            let time = st.bar_clock(&g.clock_format);
+            let custom = !g.clock_format.is_empty();
+            let detail = if custom { time.clone() } else { smooth_core::i18n::long_date(day) + ", " + &time };
+            chunk(f, tr("Date and time"), detail, Act::Toggle(What::Clock), &mut |f| {
+                if !custom {
+                    f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                    f.gap(7.0);
+                    let sample = smooth_core::bar_clock::display(22 * 3600 + 58 * 60 + 58, st.h24(), g.show_seconds, "");
+                    f.sized(&time, &sample, 13.5, 600, c.text);
+                } else {
+                    let area = rect(f.x, 0.0, ctx.w * 0.4, f.h);
+                    f.x += custom_clock(st, f.sh, f.ui.as_deref(), &g.clock_format, area);
+                }
             });
             if st.cfg.bar.order.contains(&Island::ShowDesktop) {
                 // The end of the Windows 11 taskbar: a thin divider, then a narrow strip that shows the desktop.

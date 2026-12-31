@@ -8,8 +8,8 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{BarViz, Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Coming, Gfx, GlassStyle, Layer, Path, Shape, Thumbs};
-use smooth_core::config::{Edge, Hide, Island, VisualizerStyle};
+use smooth_compose::{Backdrop, Bitmap, Coming, Gfx, Glass, GlassStyle, Layer, Path, Shape, Thumbs};
+use smooth_core::config::{Backing, Edge, Hide, Island, VisualizerStyle};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -151,6 +151,8 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
     bars: ContainerVisual,
+    band: Option<Glass>,
+    pub filled: bool,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -227,6 +229,8 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             bars,
+            band: None,
+            filled: false,
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -281,6 +285,23 @@ impl Overlay {
         self.point(sx - self.m.x, sy - self.m.y)
     }
 
+    fn whole(&self, st: &State) -> bool {
+        let wanted = match st.cfg.bar.backing {
+            Backing::Off => false,
+            Backing::Filled => self.filled,
+            Backing::Always => !self.kept_off,
+        };
+        wanted && self.side == Side::Here
+    }
+    fn band_place(&self, st: &State, over: f32) -> Rect {
+        let (w, h) = (self.m.w as f32, self.m.h as f32);
+        let deep = ((crate::layout::bar_depth(st) + f32::from(st.cfg.bar.edge_gap) * 0.5) * self.scale).round();
+        if st.cfg.bar.edge == Edge::Top {
+            rect(-over, -over, w + 2.0 * over, deep + over)
+        } else {
+            rect(-over, h - deep, w + 2.0 * over, deep + over)
+        }
+    }
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, live: bool) -> Result<()> {
         let mut still = None;
@@ -323,6 +344,9 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
+        }
+        if let Some(b) = &self.band {
+            b.style(&self.style, &st.pal, motion.fade())?;
         }
         self.target = None;
         Ok(())
@@ -540,6 +564,23 @@ impl Overlay {
             }
         } else if let Some((_, _, prev)) = self.viz.take() {
             let _ = self.bars.Children().and_then(|c| c.Remove(&prev.visual));
+        }
+
+        let whole = self.whole(st);
+        if whole && self.band.is_none() {
+            let b = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
+            b.style(&self.style, &st.pal, motion.fade())?;
+            b.flat()?;
+            self.bars.Children()?.InsertAtBottom(&b.root)?;
+            self.band = Some(b);
+        }
+        if let Some(b) = &self.band {
+            b.move_to(Shape { rect: self.band_place(st, 4.0), radius: 0.0 }, None)?;
+            match (whole, b.visible()) {
+                (true, false) => b.show()?,
+                (false, true) => b.hide()?,
+                _ => {}
+            }
         }
 
         if first {
@@ -1122,6 +1163,7 @@ impl Overlay {
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
+        soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
         self.leaving.retain_mut(|(s, c)| {
             let t = s.tick(now);
             soon(t);

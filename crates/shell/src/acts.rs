@@ -11,6 +11,7 @@ use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
+use smooth_core::toast::Click;
 use smooth_core::{quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
@@ -311,7 +312,8 @@ impl App {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
                 self.dismiss(id);
                 match note {
-                    Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
+                    Some(notify::Note { click: Some(Click::Open(l)), .. }) => self.act(Act::Url(l), at),
+                    Some(n) if n.click.is_some() && !n.aumid.is_empty() => self.hand_over(n),
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
@@ -752,6 +754,28 @@ impl App {
             }
         }
     }
+    /// A click on a notification whose program finds the right place by itself, and comes to the front there.
+    fn hand_over(&mut self, n: notify::Note) {
+        let id = self.st.sender(&n);
+        self.expect();
+        self.close(false);
+        let link = self.link.clone();
+        util::thread("click", move || {
+            let heard = n.click.is_some_and(|c| notify::clicked(&n.aumid, &c));
+            if heard {
+                std::thread::sleep(Duration::from_millis(800));
+            }
+            link.send(crate::jobs::Msg::Told(id, heard));
+        });
+    }
+    /// It was told about the click, or could not be.
+    pub fn told(&mut self, id: &str, heard: bool) {
+        let front = wins::foreground();
+        let owns = |h: isize| self.st.owner.get(&h).is_some_and(|o| o == id);
+        if !heard || !owns(front) && self.st.wins.iter().any(|w| owns(w.hwnd)) {
+            self.show(id);
+        }
+    }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
     fn show(&mut self, id: &str) {
         // On whatever screen it is.
@@ -927,7 +951,7 @@ impl App {
                     });
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::ClockFormat | Field::Font | Field::Github => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -936,6 +960,11 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
+            Field::ClockFormat => {
+                let format = smooth_core::bar_clock::pattern(&t);
+                self.st.drafts.insert(f, TextBox::new(format));
+                self.set(|c| c.general.clock_format = format.into());
+            }
             Field::Font => self.set(|c| c.look.font = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.

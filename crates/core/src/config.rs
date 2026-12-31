@@ -34,6 +34,14 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(
+    /// The battery on the bar: the icon of Windows, a ring like the memory and the disk, or a filled one with round corners.
+    BatteryLook { Classic, Ring, Rounded }
+);
+choice!(
+    /// Whether the bar lies on one strip of glass from side to side: never, while a window fills the screen, or always.
+    Backing { Off, Filled, Always }
+);
+choice!(
     /// Style of the music-reactive visualizer around the taskbar pills.
     VisualizerStyle { Glow, Bars, Wave, Border }
 );
@@ -160,7 +168,10 @@ pub struct General {
     pub find_key: bool,
     pub settings_key: u8,
     pub clock: Clock,
+    pub show_seconds: bool,
+    pub clock_format: String,
     pub week_starts_monday: bool,
+    pub account_picture: bool,
     /// New versions are fetched and put in place without a question.
     pub updates: bool,
     pub welcomed: bool,
@@ -201,6 +212,7 @@ pub struct Bar {
     /// Every island on the bar is as tall as the tallest one.
     pub same_height: bool,
     pub hide: Hide,
+    pub backing: Backing,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     pub work_area_gap: u8,
@@ -215,6 +227,7 @@ pub struct Bar {
     pub visualizer: bool,
     pub visualizer_style: VisualizerStyle,
     pub yt_music_widget: bool,
+    pub battery: BatteryLook,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -323,7 +336,10 @@ impl Default for General {
             find_key: true,
             settings_key: 0,
             clock: Clock::Auto,
+            show_seconds: false,
+            clock_format: String::new(),
             week_starts_monday: true,
+            account_picture: true,
             updates: true,
             welcomed: false,
         }
@@ -359,6 +375,7 @@ impl Default for Bar {
             locked: false,
             same_height: false,
             hide: Hide::Never,
+            backing: Backing::Off,
             reserve_space: true,
             work_area_gap: 8,
             edge_gap: 8,
@@ -371,6 +388,7 @@ impl Default for Bar {
             visualizer: false,
             visualizer_style: VisualizerStyle::Glow,
             yt_music_widget: false,
+            battery: BatteryLook::Classic,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -460,6 +478,10 @@ impl Config {
         // A language this version does not have, from a newer one or a typo, follows the system.
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
+        }
+        let format = crate::bar_clock::pattern(&self.general.clock_format);
+        if format != self.general.clock_format {
+            self.general.clock_format = format.to_owned();
         }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
