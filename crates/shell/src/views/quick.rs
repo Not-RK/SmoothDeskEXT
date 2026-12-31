@@ -439,7 +439,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
                 r.cut_left(12.0);
                 if let Some(b) = d.battery {
-                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
+                    let bcol = if b >= 70 { c.good } else if b >= 30 { c.warn } else { c.bad };
+                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, bcol);
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
                 let (state, color) = if st.net.linking.as_deref() == Some(&d.name) {

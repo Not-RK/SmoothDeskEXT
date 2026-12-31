@@ -50,7 +50,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // Keep every island inline with the rest of the bar in the user's chosen order.
     let lay = |items: &[Item<Island>]| match items.iter().position(|i| i.kind == Island::Pill).filter(|_| st.cfg.bar.locked) {
         Some(at) => {
-            let off = st.held.iter().find(|h| h.0 == ctx.monitor).map_or(0.0, |h| h.1);
+            let off = st.held.iter().find(|h| h.0 == ctx.monitor).map(|h| h.1).unwrap_or_else(|| {
+                let free = row(items, ctx.w, GAP);
+                free.get(at).map_or(0.0, |p| p.x + p.w / 2.0 - ctx.w / 2.0)
+            });
             row_around(items, at, off, bar::rest(st, sh), ctx.w, GAP, MARGIN)
         }
         None => row(items, ctx.w, GAP),
