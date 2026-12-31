@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Theme};
+use smooth_core::config::{Agents, Config, DiskShows, Glass, Hide, Island, MotionSpeed, MotionStyle, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, Release, Version};
@@ -299,6 +299,7 @@ impl App {
             crate::install::keys_run();
         }
         st.autostart = crate::install::autostart();
+        st.installed = crate::install::installed();
         st.permanent = Permanent { on: crate::permanent::chosen(), active: shell::active(), ..Default::default() };
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -1099,6 +1100,7 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
+            Msg::Gesture(g) => self.gesture(g),
             Msg::Players(players) => {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
@@ -1256,6 +1258,13 @@ impl App {
             }
             Msg::Swapped(Ok(())) => self.quit(),
             Msg::Permanent(done) => self.permanent_done(done),
+            Msg::Autostart(ended) => {
+                st.autostart = !ended;
+                self.dirty |= topic::VIEW;
+                if !ended {
+                    self.say(tr("Start with Windows"), tr("That did not work"));
+                }
+            }
             Msg::Swapped(Err(e)) => {
                 st.update = Stage::Failed(e);
                 self.dirty |= topic::VIEW;
@@ -1524,6 +1533,7 @@ impl App {
             reduced: !sys.animations,
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        smooth_compose::painter::set_corners(cfg.look.corners / 100.0);
         // Until the wallpaper has been looked at, its colour is only a guess.
         if !self.run.trial && (self.st.wallpaper.is_some() || !cfg.look.accent.is_empty()) {
             crate::parts::share_accent(self.st.pal.accent);
@@ -1621,6 +1631,7 @@ impl App {
             if self.failed == GIVE_BACK && !self.run.trial {
                 // Nothing to show, so nobody should have to do without the real one.
                 keys::stop();
+                os::touchpad::stop();
                 tray::stop();
                 if shell::active() {
                     // There is no other one here. Whoever started us sees to it that Explorer comes back.
@@ -1691,6 +1702,13 @@ impl App {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
+        }
+        let gestures = on && g.touchpad_gestures.unwrap_or(self.st.permanent.active);
+        os::touchpad::ENABLED.store(gestures, Relaxed);
+        if gestures {
+            os::touchpad::start(self.link.post(Msg::Gesture));
+        } else {
+            os::touchpad::stop();
         }
     }
     /// Hide the taskbar, take the keys: whatever the settings say.
@@ -1974,12 +1992,12 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
+        (util::monitor_at(x, y) == s.m.id).then(|| s.depth(x, y))
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
+        (util::monitor_at(x, y) == s.m.id).then(|| s.along(x, y))
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
@@ -2053,7 +2071,7 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if !self.st.cfg.bar.floats() || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -2573,6 +2591,9 @@ impl App {
         let was = self.st.cfg.clone();
         f(&mut self.st.cfg);
         self.st.cfg.repair();
+        if was.bar.edge.upright() != self.st.cfg.bar.edge.upright() {
+            self.st.held.clear();
+        }
         let now = self.st.cfg.clone();
         if was == now {
             return;
@@ -2584,7 +2605,8 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             // The windows of the parts read the settings themselves, so these have to be written first.
-            if was.look.theme != now.look.theme || was.look.glass != now.look.glass || was.look.tint != now.look.tint || was.look.accent != now.look.accent || was.look.parts != now.look.parts || was.general.language != now.general.language {
+            let square = |c: &Config| crate::parts::square(&c.look);
+            if was.look.theme != now.look.theme || was.look.glass != now.look.glass || was.look.tint != now.look.tint || was.look.accent != now.look.accent || was.look.parts != now.look.parts || square(&was) != square(&now) || was.general.language != now.general.language {
                 self.save();
                 crate::parts::restyle();
             }
@@ -2604,7 +2626,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget || c.bar.order.contains(&Island::Music))
+            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key, g.touchpad_gestures), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget || c.bar.order.contains(&Island::Music))
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2723,6 +2745,7 @@ impl App {
         jobs::music_stop_quiet();
         audio::stop_listening();
         keys::stop();
+        os::touchpad::stop();
         tray::stop();
         self.screens.clear();
         if !self.run.trial && !self.st.permanent.active {

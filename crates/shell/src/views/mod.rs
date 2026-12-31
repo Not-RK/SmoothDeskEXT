@@ -216,7 +216,6 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 pub fn shadow(w: &What, ctx: Ctx) -> (Cast, f32) {
     match w {
         What::Find => (Cast::Find, find::zoom(ctx)),
-        What::Island(_) => (Cast::Bar, 1.0),
         What::Menu(_) | What::Carried(_) => (Cast::Menu, 1.0),
         What::Tip(_) => (Cast::Tip, 1.0),
         _ => (Cast::Panel, 1.0),
@@ -224,16 +223,16 @@ pub fn shadow(w: &What, ctx: Ctx) -> (Cast, f32) {
 }
 /// Corner radius of the glass.
 pub fn radius(w: &What, r: Rect) -> f32 {
-    let h = r.h;
-    match w {
+    let round = match w {
         What::Find => find::radius(r.w),
-        What::Island(_) => (h / 2.0).min(24.0),
+        What::Island(_) => (r.w.min(r.h) / 2.0).min(24.0),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
-    }
+    };
+    round * smooth_compose::painter::corners()
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {

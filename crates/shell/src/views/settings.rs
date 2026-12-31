@@ -377,6 +377,9 @@ fn rows(l: &mut List, p: Page) {
             if !p.fixed() {
                 l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             }
+            if !p.fixed() && !st.installed {
+                l.button("Install SmoothDeskEXT", "Copies it to your programs and adds it to Start and to Installed apps", "Install", Act::Install);
+            }
             l.switch(tr("Permanent mode"), if p.busy { tr("Windows asks for permission") } else { tr("Stops Explorer at sign-in to save RAM and CPU") }, p.on, Act::Permanent(!p.on));
             if p.fixed() {
                 l.note(tr("To recover Explorer, hold left Shift + left Ctrl at sign-in, or run rollback.bat from the Smooth folder in Program Files."));
@@ -392,8 +395,17 @@ fn rows(l: &mut List, p: Page) {
             let snip = cfg.general.smooth_snip.unwrap_or(st.permanent.active);
             l.toggle(tr("Smooth screenshots"), tr("Win+Shift+S without the Windows notification"), snip,
                 if snip { |c| c.general.smooth_snip = Some(false) } else { |c| c.general.smooth_snip = Some(true) });
-            let hold = crate::parts::hold_preview().exists();
-            l.switch(tr("Hold Space for preview"), tr("Off: press Space again to close"), hold, Act::HoldPreview(!hold));
+            {
+                use crate::parts::Space;
+                let now = crate::parts::space();
+                let sub = match now {
+                    Space::Both => tr("A tap keeps it open, holding shows it until you let go"),
+                    Space::Hold => tr("It closes when you let go"),
+                    Space::Press => tr("Press again to close it"),
+                };
+                let items = [(tr("Both"), Space::Both), (tr("Hold"), Space::Hold), (tr("Press"), Space::Press)].map(|(t, s)| (t.to_string(), s == now, Act::Space(s)));
+                l.choose(tr("Preview with Space"), sub, &items);
+            }
             l.switch(tr("Open archives here"), tr("Browse ZIP files as folders"), st.own_zip, Act::OwnZip(!st.own_zip));
             if !p.fixed() {
             l.toggle(tr("Replace Task Manager"), tr("Ctrl+Shift+Esc and Ctrl+Alt+Del open the built-in one"), cfg.general.own_tasks, |c| c.general.own_tasks ^= true);
@@ -439,7 +451,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Start"), "", picks!(cfg.bar.start_on_left, bar.start_on_left; tr("Left") => true, tr("Right") => false));
-            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -450,7 +462,9 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle("Lock the islands", "They keep their places and cannot be dragged", cfg.bar.locked, |c| c.bar.locked ^= true);
             l.toggle("Same height for all islands", "Every island on the bar is as tall as the tallest one", cfg.bar.same_height, |c| c.bar.same_height ^= true);
-            if !cfg.bar.locked {
+            if cfg.bar.edge.upright() {
+                l.note("Beside an upright bar panels always float.");
+            } else if !cfg.bar.locked {
                 l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             }
             l.pick(
@@ -464,11 +478,15 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+                Hide::Never => l.toggle(tr("Keep space for the bar"), if cfg.bar.edge.upright() { "Maximised windows end beside it" } else { tr("Maximised windows end above it") }, cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
-            let edge_label = if cfg.bar.edge == Edge::Bottom { tr("Gap below the bar") } else { tr("Gap above the bar") };
+            let edge_label = match cfg.bar.edge {
+                Edge::Bottom => tr("Gap below the bar"),
+                Edge::Top => tr("Gap above the bar"),
+                _ => "Gap beside the bar",
+            };
             l.gap_slider(edge_label, cfg.bar.edge_gap, Slide::EdgeGap);
             if cfg.bar.hide == Hide::Never && cfg.bar.reserve_space {
                 l.gap_slider(tr("Gap between the bar and windows"), cfg.bar.work_area_gap, Slide::WorkAreaGap);
@@ -549,11 +567,21 @@ fn rows(l: &mut List, p: Page) {
                     let neighbor = cfg.bar.order[to];
                     let act = Act::Set(Rc::new(move |c| {
                         if let (Some(a), Some(b)) = (c.bar.order.iter().position(|&i| i == island), c.bar.order.iter().position(|&i| i == neighbor)) {
+                            // One that leaves its corner stands in the row, where that shows.
+                            if island == Island::ShowDesktop && c.bar.desktop_at() != DesktopAt::Row {
+                                c.bar.show_desktop = Some(DesktopAt::Row);
+                            }
                             c.bar.order.swap(a, b);
                         }
                     }));
                     l.ui.button(r, Some(glyph), "", Kind::Normal, act).detail = format!("{} · {}", island_name(island), label);
                 }
+            }
+            if cfg.bar.order.contains(&Island::ShowDesktop) {
+                let (first, last) = if cfg.bar.edge.upright() { (tr("Top"), tr("Bottom")) } else { (tr("Left"), tr("Right")) };
+                let at = cfg.bar.desktop_at();
+                let to = |name: &str, x: DesktopAt| (name.to_string(), at == x, Act::Set(Rc::new(move |c| c.bar.show_desktop = Some(x))));
+                l.choose(tr("Show desktop"), "In the row, or in a corner of the screen", &[to(first, DesktopAt::Start), to("In the row", DesktopAt::Row), to(last, DesktopAt::End)]);
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -629,6 +657,13 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Taken over from Windows"));
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
+            let gestures = cfg.general.touchpad_gestures.unwrap_or(st.permanent.active);
+            l.toggle(
+                tr("Touchpad gestures"),
+                tr("3-finger & 4-finger swipes and taps for windows, desktop, search and panels"),
+                gestures,
+                if gestures { |c| c.general.touchpad_gestures = Some(false) } else { |c| c.general.touchpad_gestures = Some(true) },
+            );
             l.button(tr("Touchpad window switching"), tr("Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S"), tr("Open touchpad settings"), Act::Url("ms-settings:devices-touchpad".into()));
             l.toggle("Alt+Space", tr("Quick search in the middle of the screen, in any program"), cfg.general.find_key, |c| c.general.find_key ^= true);
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
@@ -720,6 +755,44 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             if !st.permanent.fixed() {
                 l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
+            }
+            l.section("What's new");
+            let tips: [(&str, &str, &str, &str, Act); 4] = [
+                (
+                    "Start menu folders (4×4)",
+                    "Group pinned apps into folders by dragging · Start menu",
+                    "Open Start and drag one pinned app onto another to make a folder. Click to rename or drag out.",
+                    "Open Start",
+                    Act::Open(What::Start),
+                ),
+                (
+                    "Battery styles & custom clock",
+                    "Classic / Ring / Pill battery + clock format preview · Bar & General",
+                    "Set Battery style in Settings → Bar, or try patterns like HH:mm:ss in Settings → General.",
+                    "Open Bar",
+                    Act::Open(What::Settings(Page::Bar)),
+                ),
+                (
+                    "Touchpad gestures & upright bar",
+                    "3/4-finger swipes + Left/Right bar placement · General & Bar",
+                    "Turn on Touchpad gestures in Settings → General, or move the bar to Left/Right in Settings → Bar.",
+                    "Open General",
+                    Act::Open(What::Settings(Page::General)),
+                ),
+                (
+                    "46-page Win11 search & Quick Look",
+                    "Find Windows settings in Start + Spacebar file preview · Start & Files",
+                    "Press Alt+Space and type any setting (e.g. Touchpad, VPN). In Files, tap Space to preview.",
+                    "Try Search",
+                    Act::Open(What::Find),
+                ),
+            ];
+            for (idx, (title, sub, how, jump, act)) in tips.into_iter().enumerate() {
+                let open = st.about_tip == Some(idx);
+                l.button(title, sub, if open { "Hide" } else { "How to use" }, Act::AboutTip(idx));
+                if open {
+                    l.button("How to use", how, jump, act);
+                }
             }
         }
     }

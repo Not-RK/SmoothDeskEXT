@@ -157,6 +157,17 @@ impl PartialEq for Drawn {
     }
 }
 
+/// The end of a text field with the letter that was just typed. It is not painted with the rest, but fades in by itself.
+#[derive(Clone, PartialEq)]
+pub struct Letter {
+    pub id: u32,
+    pub text: String,
+    /// Where it can be seen, and how far to the left of that the text begins.
+    pub at: Rect,
+    pub before: f32,
+    pub style: TextStyle,
+}
+
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
@@ -172,6 +183,7 @@ pub struct Out {
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
+    pub letter: Option<Letter>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
 }
@@ -182,6 +194,8 @@ pub struct Ui<'a, 'p> {
     pub c: Palette,
     pub out: Out,
     pub ctx: Ctx,
+    /// On the bar every highlight has the corners of the islands, even one that is as wide as it is high.
+    pub bar: bool,
 }
 
 /// What depends on the screen the view is on.
@@ -203,7 +217,7 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Ui { p, st, c: st.pal, out: Out::default(), ctx, bar: false }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
@@ -228,6 +242,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
+        let glow = if self.bar { glow.min(r.w.min(r.h) / 2.0) * smooth_compose::painter::corners() } else { smooth_compose::painter::rounded(r, glow) };
         self.out.spots.push(Spot {
             r,
             act,
@@ -302,7 +317,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let q = r.h / 2.0;
         self.p.fill(r, q, self.c.track);
         let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
-        self.p.fill(fill, q, self.c.accent);
+        self.p.fill_part(fill, r, q, self.c.accent);
         if let Some(gl) = glyph {
             self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
         }
@@ -365,13 +380,22 @@ impl<'a, 'p> Ui<'a, 'p> {
         };
         // Keep the caret in view.
         let shift = (caret - a.w + 4.0).max(0.0);
+        // The letter that was just typed is left to the compositor, which lets it fade in.
+        let new = self.st.typed.filter(|t| on && t.0 == f && shift == 0.0 && preedit.is_none() && marked.is_none() && t.1 + 1 == shown.chars().count());
+        let new = new.map(|(_, from, id)| (x(from), id));
         self.out.edits.push((f, rect(a.x - shift, a.y, a.w + shift, a.h), size));
         self.p.clip(a.inset(-1.0, 0.0));
         if let Some((l, r)) = marked.filter(|_| on) {
             self.p.fill(rect(a.x + l - shift, a.cy() - size * 0.75, r - l, size * 1.5), 4.0, self.c.accent.alpha(0.35));
         }
         if !shown.is_empty() {
-            self.text(&shown, rect(a.x - shift, a.y, a.w + shift + 1000.0, a.h), size, 400, self.c.text);
+            let all = rect(a.x - shift, a.y, a.w + shift + 1000.0, a.h);
+            if let Some((before, id)) = new {
+                self.p.unclip();
+                self.p.clip(rect(a.x - 1.0, a.y, before + 1.0, a.h));
+                self.out.letter = Some(Letter { id, text: shown.clone(), at: rect(a.x + before, a.y, caret - before + 2.0, a.h), before, style: Self::style(size, 400, self.c.text, Align::Left) });
+            }
+            self.text(&shown, all, size, 400, self.c.text);
         }
         if let Some((l, r)) = preedit {
             let y = a.cy() + size * 0.65;

@@ -55,8 +55,8 @@ pub enum Key {
     DeskKey,
     /// Ctrl+V on the desktop.
     DeskPaste,
-    /// The space bar there: a look into the selected file. With `true` it only closes.
-    DeskLook(bool),
+    /// The space bar there: a look into the selected file. When it is let go: for how many milliseconds it was held.
+    DeskLook(Option<i32>),
     DeskDismiss,
     /// A shortcut that belongs to Windows, but Windows did not get to see it. With Shift?
     Native(u16, bool),
@@ -636,7 +636,7 @@ thread_local! {
     /// The right button went down here, and Windows does not know.
     static HELD: Cell<Option<(POINT, u32)>> = const { Cell::new(None) }; // where and when
     static LETTER: Cell<u64> = const { Cell::new(0) }; // when one was typed: a space after it belongs to a name
-    static SPACE: Cell<bool> = const { Cell::new(false) }; // held, and not told to Windows
+    static SPACE: Cell<Option<u64>> = const { Cell::new(None) }; // held since then, and not told to Windows
     static PASTED: Cell<u64> = const { Cell::new(0) };
 }
 fn class(h: HWND) -> String {
@@ -714,10 +714,10 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 /// Keys pressed on the desktop itself, not while a name is typed there.
 fn desk_key(v: VIRTUAL_KEY, down: bool) -> bool {
     let held = |v: VIRTUAL_KEY| unsafe { GetAsyncKeyState(v.0 as i32) } < 0;
-    if v == VK_SPACE && SPACE.get() {
-        SPACE.set(down);
+    if let Some(since) = SPACE.get().filter(|_| v == VK_SPACE) {
         if !down {
-            tell(Key::DeskLook(true));
+            SPACE.set(None);
+            tell(Key::DeskLook(Some(unsafe { GetTickCount64() }.saturating_sub(since).min(30_000) as i32)));
         }
         return true;
     }
@@ -742,8 +742,8 @@ fn desk_key(v: VIRTUAL_KEY, down: bool) -> bool {
             return false;
         }
         if matches!(v, VK_SPACE | VK_ESCAPE) {
-            SPACE.set(v == VK_SPACE);
-            tell(if v == VK_ESCAPE { Key::DeskDismiss } else { Key::DeskLook(false) });
+            SPACE.set((v == VK_SPACE).then(|| GetTickCount64()));
+            tell(if v == VK_ESCAPE { Key::DeskDismiss } else { Key::DeskLook(None) });
         } else if v == VK_APPS {
             if !down {
                 tell(Key::DeskKey);

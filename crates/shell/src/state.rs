@@ -289,6 +289,7 @@ pub enum Act {
     MusicCheck,
     MusicInstall,
     BarMusicExpand,
+    AboutTip(usize),
     YtSearch,
     YtOpenSearch(String),
     YtPlay(String, Option<String>),
@@ -315,11 +316,13 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
+    /// Copy the program to the user's programs, and go on from there.
+    Install,
     /// Be the shell of Windows from the next sign-in on, or not any more.
     Permanent(bool),
     PermanentLater,
+    Space(crate::parts::Space),
     /// Archives open in the built-in file manager, or in the program Windows has for them.
-    HoldPreview(bool),
     OwnZip(bool),
     /// Ends what runs in the background for nothing.
     Clean,
@@ -410,6 +413,12 @@ pub enum Pill {
     Next(i64, String),
     Idle,
 }
+impl Pill {
+    /// Whether it is there only for a moment.
+    fn passes(&self) -> bool {
+        matches!(self, Pill::Volume | Pill::Toast | Pill::Shot | Pill::Code)
+    }
+}
 
 pub struct State {
     pub cfg: Config,
@@ -469,6 +478,10 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub brightness_hint: Option<f32>,
+    /// How long its line is right now, on the way there.
+    pub brightness_shown: f32,
+    /// The letter that was typed last: its field, its place at the end of the text, and a number of its own.
+    pub typed: Option<(Field, usize, u32)>,
     pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
 
@@ -494,6 +507,7 @@ pub struct State {
     pub music_deps: Option<(bool, bool)>,
     pub music_installing: bool,
     pub bar_music_open: bool,
+    pub about_tip: Option<usize>,
     pub yt_tab: MusicTab,
     pub yt_results: Vec<lastwave_core::catalog::Track>,
     pub yt_track: Option<lastwave_core::player::CurrentTrack>,
@@ -537,6 +551,8 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub autostart: bool,
+    /// This is the copy that `--install` made.
+    pub installed: bool,
     pub permanent: Permanent,
     pub own_zip: bool,
     /// Cleaning up (`None`), or the memory that gave.
@@ -625,6 +641,8 @@ impl State {
             code: None,
             shot: None,
             brightness_hint: None,
+            brightness_shown: 0.0,
+            typed: None,
             volume_until: None,
             tray: vec![],
             weather: None,
@@ -649,6 +667,7 @@ impl State {
             music_deps: None,
             music_installing: false,
             bar_music_open: false,
+            about_tip: None,
             yt_tab: MusicTab::Results,
             yt_results: vec![],
             yt_track: None,
@@ -687,6 +706,7 @@ impl State {
             monitor: 0,
             main: 0,
             autostart: false,
+            installed: false,
             permanent: Permanent::default(),
             own_zip: true,
             freed: None,
@@ -802,10 +822,25 @@ impl State {
             own
         }
     }
+    /// Whether the pill of an upright bar lies down over the windows, to say all of what is there only for a moment. What
+    /// goes on for longer is a sign and a number.
+    pub fn pill_lies(&self) -> bool {
+        self.cfg.bar.edge.upright() && self.pill().passes()
+    }
     pub fn pill(&self) -> Pill {
+        self.pill_of(true)
+    }
+    /// What goes on for longer, under whatever has just come in.
+    pub fn pill_rest(&self) -> Pill {
+        self.pill_of(false)
+    }
+    fn pill_of(&self, passing: bool) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+        if !passing {
+            return self.lasting();
+        }
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
@@ -815,7 +850,12 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
-        } else if self.timer.is_some() {
+        } else {
+            self.lasting()
+        }
+    }
+    fn lasting(&self) -> Pill {
+        if self.timer.is_some() {
             Pill::Timer
         } else if !self.music_hub_active() && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media

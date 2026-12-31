@@ -15,7 +15,10 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(
+    /// Where on the screen the bar is. At the left and the right it stands upright.
+    Edge { Bottom, Top, Left, Right }
+);
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -156,6 +159,8 @@ pub struct General {
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
+    /// Three and four fingers on a precision touchpad. Not chosen: only where Windows has no gestures of its own, in Permanent mode.
+    pub touchpad_gestures: Option<bool>,
     /// Folders and Win+E open the file manager in here.
     #[serde(alias = "own_apps")]
     pub own_files: bool,
@@ -197,6 +202,15 @@ pub struct Look {
     pub album_colour: bool,
 }
 
+/// The button for the desktop: among the others, or in a corner of the screen, at the start or the end of the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DesktopAt {
+    Row,
+    Start,
+    End,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Bar {
@@ -205,7 +219,7 @@ pub struct Bar {
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
-    /// Open panels beside the bar without moving its islands.
+    /// Open panels beside the bar without moving its islands. See `floats`.
     pub floating_panels: bool,
     /// The islands stay where they are: the pill does not move, and one that grows moves only those outside of it.
     pub locked: bool,
@@ -229,6 +243,8 @@ pub struct Bar {
     pub yt_music_widget: bool,
     pub battery: BatteryLook,
     pub disk: DiskShows,
+    /// Where the button for the desktop stands, once that has been said. See `desktop_at`.
+    pub show_desktop: Option<DesktopAt>,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -330,6 +346,7 @@ impl Default for General {
             alt_tab: true,
             media_keys: true,
             clips_key: true,
+            touchpad_gestures: None,
             own_files: true,
             smooth_snip: None,
             own_tasks: true,
@@ -364,6 +381,19 @@ impl Default for Look {
         }
     }
 }
+impl Bar {
+    /// Whether panels open beside the bar and leave the islands where they are. Next to an upright one they always do: it
+    /// is too narrow to grow into one.
+    pub fn floats(&self) -> bool {
+        self.floating_panels || self.edge.upright()
+    }
+}
+impl Bar {
+    /// At the end of the row it goes to the corner, where Windows has its own, unless another place was chosen.
+    pub fn desktop_at(&self) -> DesktopAt {
+        self.show_desktop.unwrap_or(if self.order.last() == Some(&Island::ShowDesktop) { DesktopAt::End } else { DesktopAt::Row })
+    }
+}
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
@@ -390,6 +420,7 @@ impl Default for Bar {
             visualizer_style: VisualizerStyle::Glow,
             yt_music_widget: false,
             battery: BatteryLook::Classic,
+            show_desktop: None,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -543,6 +574,9 @@ mod tests {
         c.bar.floating_panels = true;
         assert!(c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::Tray);
+        assert_eq!(c.bar.desktop_at(), DesktopAt::Row);
+        c.bar.show_desktop = Some(DesktopAt::Start);
+        assert_eq!(c.bar.desktop_at(), DesktopAt::Start);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 

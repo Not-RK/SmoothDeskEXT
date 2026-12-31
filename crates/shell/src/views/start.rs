@@ -1,7 +1,7 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::color::{rgb, Color};
+use smooth_core::color::Color;
 use smooth_core::i18n::tr;
 use smooth_core::start::{Target, Tile};
 use smooth_core::{rect, Rect};
@@ -11,7 +11,7 @@ const COLS: usize = 4;
 const TILE: f32 = 88.0;
 const FOLDER_COLS: usize = 4;
 pub const ICON_SIZE: f32 = 40.0;
-pub const FOLDER_RADIUS: f32 = 11.5;
+pub const FOLDER_RADIUS: f32 = 13.0;
 const APP_HDR: f32 = 26.0;
 const APP_ROW: f32 = 38.0;
 pub const ROWS: usize = 7;
@@ -140,34 +140,35 @@ fn app_icon(ui: &Ui, r: Rect, id: &str) {
     ui.picture(&IconRef::App(key.into()), r);
 }
 
+/// The plate of a folder is a little larger than the icon of an app: most of those are round or have air around them.
+fn plate(icon: Rect) -> Rect {
+    icon.inset(-3.0, -3.0)
+}
+/// Apps go into a folder from the left to the right and from the top to the bottom, in places that never move. Two alone
+/// stand across from each other, so that no half of it is empty.
 fn miniature(r: Rect, count: usize, i: usize) -> Rect {
-    let size = if count <= 2 { 16.0 } else { 14.0 };
-    let x = match (count, i) {
-        (1, _) | (3, 2) => 0.0,
-        (_, 0 | 2) => -8.0,
-        _ => 8.0,
+    let (size, step) = match count {
+        1 => (26.0, 0.0),
+        2 => (18.0, 9.0),
+        _ => (16.0, 9.5),
     };
-    let y = if count <= 2 { 0.0 } else if i < 2 { -8.0 } else { 8.0 };
-    r.center(size, size).offset(x, y)
+    let (right, low) = if count == 2 { (i == 1, i == 1) } else { (i % 2 == 1, i >= 2) };
+    let side = |on: bool| if on { step } else { -step };
+    r.center(size, size).offset(side(right), side(low))
 }
 
-fn folder_icon<'a>(ui: &Ui, r: Rect, apps: impl Iterator<Item = &'a str> + Clone) {
-    if !ui.p.sees(r.inset(-4.0, -4.0)) {
+fn folder_icon<'a>(ui: &Ui, icon: Rect, apps: impl Iterator<Item = &'a str> + Clone) {
+    let r = plate(icon);
+    if !ui.p.sees(r) {
         return;
     }
-    let (shadow, top, bottom, rim) = if ui.c.dark {
-        (0.24, Color::WHITE.alpha(0.33), rgb(0xb9c9ec).alpha(0.18), 0.26)
-    } else {
-        (0.115, Color::WHITE.alpha(0.90), rgb(0xfafcff).alpha(0.46), 0.84)
-    };
-    for i in (0..5).rev() {
-        let spread = i as f32 * 0.42;
-        let shade = rgb(0x02091b).alpha(shadow * (5 - i) as f32 / 15.0);
-        ui.p.fill(r.inset(-spread, -spread).offset(0.0, 1.35), FOLDER_RADIUS + spread, shade);
+    // Clear glass: hardly a colour of its own, and light only along its upper edge.
+    let (top, bottom, rim) = if ui.c.dark { (0.17, 0.09, 0.16) } else { (0.78, 0.52, 0.95) };
+    if !ui.c.dark {
+        ui.p.fill(r.inset(-0.5, -0.5).offset(0.0, 0.7), FOLDER_RADIUS + 0.5, Color::BLACK.alpha(0.09));
     }
-    ui.p.fill_gradient(r, FOLDER_RADIUS, &[(0.0, top), (1.0, bottom)], false);
-    ui.p.stroke(r, FOLDER_RADIUS, 0.9, Color::WHITE.alpha(rim));
-    ui.p.stroke(r.inset(1.0, 1.0), FOLDER_RADIUS - 1.0, 0.5, Color::WHITE.alpha(0.08));
+    ui.p.fill_gradient(r, FOLDER_RADIUS, &[(0.0, Color::WHITE.alpha(top)), (1.0, Color::WHITE.alpha(bottom))], false);
+    ui.p.stroke(r.inset(0.5, 0.5), FOLDER_RADIUS - 0.5, 1.0, Color::WHITE.alpha(rim));
     let preview = apps.take(4);
     let count = preview.clone().count();
     for (i, id) in preview.enumerate() {
@@ -217,6 +218,11 @@ pub fn folder_body(ui: &mut Ui) {
 
 pub fn tile_icon(spot: Rect) -> Rect {
     rect(spot.cx() - ICON_SIZE / 2.0, spot.y + 12.0, ICON_SIZE, ICON_SIZE)
+}
+
+/// The plate a folder opens out of.
+pub fn folder_plate(spot: Rect) -> Rect {
+    plate(tile_icon(spot))
 }
 
 fn tile_name(ui: &Ui, r: Rect, name: &str) {
@@ -420,5 +426,24 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
         r.cut_left(10.0);
         ui.text(l, r, 13.0, 400, if bad { c.bad } else { c.text });
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn folder_previews_keep_their_places_inside_the_plate() {
+        let r = plate(rect(31.5, 72.0, ICON_SIZE, ICON_SIZE));
+        for count in 1..=4 {
+            let icons: Vec<_> = (0..count).map(|i| miniature(r, count, i)).collect();
+            for (i, a) in icons.iter().enumerate() {
+                assert!(a.x >= r.x + 4.0 && a.right() <= r.right() - 4.0 && a.y >= r.y + 4.0 && a.bottom() <= r.bottom() - 4.0, "{count} {a:?}");
+                for b in &icons[i + 1..] {
+                    assert!(a.right() <= b.x || b.right() <= a.x || a.bottom() <= b.y || b.bottom() <= a.y, "{count}: {a:?} {b:?}");
+                }
+            }
+        }
+        // The third and the fourth do not move those before them.
+        assert_eq!([0, 1, 2].map(|i| miniature(r, 3, i)), [0, 1, 2].map(|i| miniature(r, 4, i)));
     }
 }

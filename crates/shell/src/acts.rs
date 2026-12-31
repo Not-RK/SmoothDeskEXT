@@ -92,7 +92,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floats() && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -484,6 +484,10 @@ impl App {
                 }
                 self.dirty |= topic::VIEW;
             }
+            Act::AboutTip(i) => {
+                self.st.about_tip = if self.st.about_tip == Some(i) { None } else { Some(i) };
+                self.dirty |= topic::VIEW;
+            }
             Act::YtSearch => self.yt_search(self.st.draft(Field::Music).to_string()),
             Act::YtOpenSearch(q) => {
                 self.open(What::Music, None, None);
@@ -640,18 +644,27 @@ impl App {
             }
             Act::Autostart(_) if self.st.permanent.fixed() => {}
             Act::Autostart(on) => {
-                if let Err(e) = crate::install::set_autostart(on) {
+                let done = crate::install::set_autostart(on);
+                if done.is_err() && !on {
+                    let link = self.link.clone();
+                    util::thread("autostart", move || {
+                        link.send(crate::jobs::Msg::Autostart(crate::install::end_autostart_as_admin()));
+                    });
+                } else if let Err(e) = done {
                     self.say(tr("That did not work"), &e.message());
                 }
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
-            Act::HoldPreview(on) => {
-                let p = crate::parts::hold_preview();
-                if on {
-                    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-                    let _ = std::fs::write(p, "");
-                } else { let _ = std::fs::remove_file(p); }
+            // The shell itself runs from a place of its own.
+            Act::Install if self.st.permanent.fixed() => {}
+            Act::Install => {
+                if let Err(e) = crate::install::begin() {
+                    self.say(tr("That did not work"), &e.message());
+                }
+            }
+            Act::Space(to) => {
+                crate::parts::set_space(to);
                 self.dirty |= topic::VIEW;
             }
             Act::OwnZip(on) => {
