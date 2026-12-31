@@ -25,7 +25,7 @@ thread_local! {
     static NEXT: Cell<Option<(WPARAM, LPARAM)>> = const { Cell::new(None) };
     static WARMING: Cell<bool> = const { Cell::new(false) };
     static BUSY: Cell<bool> = const { Cell::new(false) };
-    static LATE: Cell<bool> = const { Cell::new(false) };
+    static LATE: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 /// Is this the process behind the desktop?
@@ -53,7 +53,7 @@ unsafe extern "system" fn message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _: us
     static ASKS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     if m == *ASKS.get_or_init(asks) {
         if BUSY.replace(true) {
-            if wp == 5 { LATE.set(true); return 0; } // the key was let go before the card was there
+            if wp == 5 { LATE.set(Some(lp as u32)); return 0; } // the key was let go before the card was there
             // A click elsewhere while the menu is open: it closes, and opens there.
             let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..std::mem::zeroed() };
             if WARMING.get() { NEXT.set(Some((wp, lp))); SetPropW(h, w("SmoothTaken").as_ptr(), 1 as _); } else if GetGUIThreadInfo(windows_sys::Win32::System::Threading::GetCurrentThreadId(), &mut g) != 0 && g.flags & GUI_INMENUMODE != 0 {
@@ -68,8 +68,8 @@ unsafe extern "system" fn message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _: us
             if !GetPropW(h, w("SmoothGivenUp").as_ptr()).is_null() { break; }
             SetPropW(h, w("SmoothTaken").as_ptr(), (p as u32 as usize + 1) as _);
             let at = POINT { x: p as u16 as i16 as i32, y: (p >> 16) as u16 as i16 as i32 };
-            match what { 0 => prepare(h), 1 => menu(h, Some(at)), 2 => menu(h, None), 3 => paste_here(h, &dir()), 4 => { LATE.set(false); look::key_up(); if let Some(p) = picked() { look::show(h, &p); } } 5 => look::key_up(), 6 => { look::release(); look::close(); }, _ => {} }
-            if LATE.take() { look::key_up(); }
+            match what { 0 => prepare(h), 1 => menu(h, Some(at)), 2 => menu(h, None), 3 => paste_here(h, &dir()), 4 => { LATE.set(None); look::release(); if let Some(p) = picked() { look::show(h, &p); } } 5 => look::let_go(p as u32), 6 => { look::release(); look::close(); }, _ => {} }
+            if let Some(held) = LATE.take() { look::let_go(held); }
             now = NEXT.take();
             if now.is_none() && READY.with_borrow(Option::is_none) {
                 prepare(h);

@@ -4,14 +4,14 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, row, row_around, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
 pub fn bar_depth(st: &State) -> f32 {
-    bar::PILL_H + f32::from(st.cfg.bar.edge_gap)
+    bar::pill_h(st) + f32::from(st.cfg.bar.edge_gap)
 }
 
 /// The full strip that maximised windows leave clear.
@@ -48,7 +48,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
     // Keep every island inline with the rest of the bar in the user's chosen order.
-    let mut placed = row(&items, ctx.w, GAP);
+    let lay = |items: &[Item<Island>]| match items.iter().position(|i| i.kind == Island::Pill).filter(|_| st.cfg.bar.locked) {
+        Some(at) => {
+            let off = st.held.iter().find(|h| h.0 == ctx.monitor).map_or(0.0, |h| h.1);
+            row_around(items, at, off, bar::rest(st, sh), ctx.w, GAP, MARGIN)
+        }
+        None => row(items, ctx.w, GAP),
+    };
+    let mut placed = lay(&items);
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
@@ -60,10 +67,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
     }
     let bottom = st.cfg.bar.edge == Edge::Bottom;
-    let edge = f32::from(st.cfg.bar.edge_gap) + bar::PILL_H / 2.0;
+    let edge = f32::from(st.cfg.bar.edge_gap) + bar::pill_h(st) / 2.0;
     let line = if bottom { ctx.h - edge } else { edge };
     let place = |p: Placed<Island>| {
-        let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
+        let rest = if p.kind == Island::Pill { bar::pill_h(st) } else { bar::H };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
             _ if p.kind == Island::Pill => bar::pill_height(st),

@@ -190,7 +190,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
     if ondesk::on() { extra.retain(|(id, _)| ![MENU_OPEN_TAB, MENU_LABEL, MENU_CALC_SIZE, MENU_SHORTCUT_DESKTOP].contains(id)); } // these are of a window
-    let extra = if crate::desktop::plain() || jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
+    let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
         let mut pt: POINT = std::mem::zeroed();

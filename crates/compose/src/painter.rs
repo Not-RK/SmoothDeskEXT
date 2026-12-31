@@ -3,7 +3,7 @@
 use crate::gfx::Gfx;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use windows::core::*;
@@ -12,6 +12,26 @@ use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows_numerics::{Matrix3x2, Vector2};
+
+thread_local!(static CORNERS: Cell<f32> = const { Cell::new(1.0) });
+/// How round corners are: 1 is as they were designed, 0 is square.
+pub fn set_corners(part: f32) {
+    CORNERS.set(part.clamp(0.0, 1.0));
+}
+pub fn corners() -> f32 {
+    CORNERS.get()
+}
+/// Corners of `radius` on a box of that size, as round as the user likes them. A circle stays one, and so does what is as
+/// thin as a switch, a line or a dot.
+pub fn rounded(a: Rect, radius: f32) -> f32 {
+    let (part, least) = (corners(), a.w.min(a.h));
+    let whole = radius * 2.0 >= least - 0.5;
+    if part >= 1.0 || least <= 12.0 || whole && (least <= 26.0 || (a.w - a.h).abs() < 1.0) {
+        radius
+    } else {
+        radius.min(least / 2.0) * part
+    }
+}
 
 const ICONS: &str = "Segoe Fluent Icons";
 const ICONS_FALLBACK: &str = "Segoe MDL2 Assets";
@@ -293,19 +313,20 @@ impl<'a> Painter<'a> {
         if col.a <= 0.0 || a.w <= 0.0 || a.h <= 0.0 || !self.sees(a) {
             return;
         }
-        let q = radius.min(a.w / 2.0).min(a.h / 2.0);
+        let q = rounded(a, radius).min(a.w / 2.0).min(a.h / 2.0);
         if let Some(b) = self.brush(col) {
             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
         }
     }
     pub fn fill_gradient(&self, a: Rect, radius: f32, stops: &[(f32, Color)], horizontal: bool) {
-        let q = radius.min(a.w / 2.0).min(a.h / 2.0);
+        let q = rounded(a, radius).min(a.w / 2.0).min(a.h / 2.0);
         let end = if horizontal { (a.right(), a.y) } else { (a.x, a.bottom()) };
         if let Some(b) = self.gradient(stops, (a.x, a.y), end) {
             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
         }
     }
     pub fn stroke(&self, a: Rect, radius: f32, width: f32, col: Color) {
+        let radius = rounded(a, radius);
         let a = a.inset(width / 2.0, width / 2.0);
         let q = (radius - width / 2.0).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
         if let Some(b) = self.brush(col) {
@@ -549,6 +570,7 @@ impl<'a> Painter<'a> {
             return;
         }
         let Some(img) = self.upload(b) else { return };
+        let radius = rounded(a, radius);
         let k = (a.w / b.w as f32).max(a.h / b.h as f32);
         let (w, h) = (b.w as f32 * k, b.h as f32 * k);
         let m = Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: a.cx() - w / 2.0, M32: a.cy() - h / 2.0 };
@@ -566,6 +588,7 @@ impl<'a> Painter<'a> {
             return;
         }
         let Some(img) = self.upload(b) else { return };
+        let radius = rounded(a, radius);
         let k = (a.w / b.w as f32).min(a.h / b.h as f32);
         let to = r(a.center(b.w as f32 * k, b.h as f32 * k));
         unsafe { self.dc.DrawBitmap(&img, Some(&to), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) }

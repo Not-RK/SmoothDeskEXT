@@ -3,7 +3,8 @@ use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{english, tr};
+use smooth_core::search::mentions;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -64,10 +65,14 @@ pub fn draw(ui: &mut Ui, p: Page) {
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
-    nav.cut_top(6.0);
+    nav.cut_top(2.0);
+    ui.field(nav.cut_top(34.0), Field::Find, "Find a setting", Some(g::SEARCH), 13.0);
+    nav.cut_top(8.0);
+    let finding = finding(ui.st);
+    let step = (nav.h / Page::ALL.len() as f32).min(40.0);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 2.0);
-        let on = x == p;
+        let r = nav.cut_top(step).inset(0.0, 2.0);
+        let on = x == p && !finding;
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
@@ -82,15 +87,18 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(if finding { "Find a setting" } else { page(p).1 }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     a.cut_bottom(8.0);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, viewport: None, clipped: false };
-        rows(&mut l, p);
+        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, viewport: None, clipped: false, find: None };
+        l.fill(p);
         1e5 - l.a.h
     };
+    if finding && h == 0.0 {
+        return ui.empty(a, g::SEARCH, tr("Nothing found"), ui.st.draft(Field::Find));
+    }
     ui.out.body = Some((a, h + 12.0));
 }
 
@@ -100,9 +108,14 @@ pub fn body(ui: &mut Ui, p: Page) {
 
 pub(super) fn body_in_view(ui: &mut Ui, p: Page, viewport: Option<(f32, f32)>) {
     let a = ui.p.area();
-    let mut list = List { ui, a, dry: false, viewport, clipped: false };
-    rows(&mut list, p);
+    let mut list = List { ui, a, dry: false, viewport, clipped: false, find: None };
+    list.fill(p);
     list.finish_row();
+}
+
+/// Whether something is looked for, instead of a page being shown.
+pub fn finding(st: &State) -> bool {
+    !st.draft(Field::Find).trim().is_empty()
 }
 
 struct List<'u, 'a, 'p> {
@@ -111,6 +124,14 @@ struct List<'u, 'a, 'p> {
     dry: bool,
     viewport: Option<(f32, f32)>,
     clipped: bool,
+    /// Set while only the rows are wanted that have to do with what is looked for.
+    find: Option<Find>,
+}
+struct Find {
+    page: Page,
+    /// Its name stands above its first row already.
+    named: bool,
+    section: String,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
@@ -119,8 +140,45 @@ impl List<'_, '_, '_> {
     fn finish_row(&mut self) {
         if std::mem::take(&mut self.clipped) { self.ui.p.unclip(); }
     }
+    /// The rows of a page, or those of all pages that have to do with what is looked for.
+    fn fill(&mut self, p: Page) {
+        if !finding(self.ui.st) {
+            return rows(self, p);
+        }
+        for p in Page::ALL {
+            self.find = Some(Find { page: p, named: false, section: String::new() });
+            rows(self, p);
+        }
+    }
+    /// Whether this row has to do with what is looked for. Above the first one of a page goes the name of the page.
+    fn wanted(&mut self, title: &str, sub: &str) -> bool {
+        let Some(f) = &mut self.find else { return true };
+        let (q, texts) = (self.ui.st.draft(Field::Find), [title, sub, &f.section, page(f.page).1]);
+        // Those who read about a setting in English find it in every language.
+        if !mentions(q, &texts) && !mentions(q, &texts.map(|t| english(t).unwrap_or(t))) {
+            return false;
+        }
+        let p = f.page;
+        if !std::mem::replace(&mut f.named, true) {
+            self.a.cut_top(8.0);
+            let r = self.a.cut_top(28.0);
+            if !self.dry {
+                let (name, c) = (page(p).1, self.ui.c);
+                let w = self.ui.p.measure(name, 12.5, 600) + 30.0;
+                let r = rect(r.x - 4.0, r.y, w, r.h);
+                self.ui.spot(r, name, 9.0, Act::Open(What::Settings(p)));
+                self.ui.text(name, r.inset(8.0, 0.0), 12.5, 600, c.dim);
+                self.ui.p.icon(g::RIGHT, rect(r.right() - 20.0, r.y, 12.0, r.h), 9.0, c.dim);
+            }
+        }
+        true
+    }
     fn section(&mut self, s: &str) {
         self.finish_row();
+        if let Some(f) = &mut self.find {
+            f.section = s.into();
+            return;
+        }
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
         if !self.dry {
@@ -133,6 +191,11 @@ impl List<'_, '_, '_> {
     }
     fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         self.finish_row();
+        if !self.wanted(title, sub) {
+            return None;
+        }
+        let section = self.find.as_ref().filter(|_| sub.is_empty()).map(|f| f.section.clone());
+        let sub = section.as_deref().unwrap_or(sub);
         let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
         if self.dry {
             return None;
@@ -220,6 +283,9 @@ impl List<'_, '_, '_> {
 
     fn note(&mut self, s: &str) {
         self.finish_row();
+        if self.find.is_some() {
+            return;
+        }
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
@@ -322,6 +388,12 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
+            if let Some(mut q) = l.row("Round corners", "Islands, buttons, panels and windows", 230.0) {
+                let value = q.cut_right(48.0);
+                let r = rect(q.right() - 172.0, q.cy() - 15.0, 172.0, 30.0);
+                l.ui.slider(r, cfg.look.corners / 100.0, None, "Round corners", Slide::Corners);
+                l.ui.right(&super::bar::percent(cfg.look.corners / 100.0), value, 12.5, 400, l.ui.c.text);
+            }
             accent(l);
             l.field(tr("Typeface"), "", Field::Font, "Segoe UI");
             l.section(tr("Motion"));
@@ -346,7 +418,11 @@ fn rows(l: &mut List, p: Page) {
                     picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
                 );
             }
-            l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            l.toggle("Lock the islands", "They keep their places and cannot be dragged", cfg.bar.locked, |c| c.bar.locked ^= true);
+            l.toggle("Same height for all islands", "Every island on the bar is as tall as the tallest one", cfg.bar.same_height, |c| c.bar.same_height ^= true);
+            if !cfg.bar.locked {
+                l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            }
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the screen edge to bring it back"),

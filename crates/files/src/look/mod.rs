@@ -113,7 +113,7 @@ struct Keys {
 impl Keys { fn new() -> Self { let now = Instant::now(); Self { on: true, said: None, sign: Fade::new(), seen: -1.0, aim: None, sought: now, step: now, drawn: None } } }
 thread_local! {
     static LOOK: RefCell<Option<Look>> = const { RefCell::new(None) };
-    static HELD: Cell<bool> = const { Cell::new(false) }; // the space bar, since it opened the card
+    static HELD: Cell<Option<u32>> = const { Cell::new(None) }; // when the space bar went down, until it is let go
 }
 type Job = (usize, usize, PathBuf, (i32, i32));
 static LATEST: AtomicUsize = AtomicUsize::new(0);
@@ -127,15 +127,30 @@ static BIG: AtomicUsize = AtomicUsize::new(0);
 
 /// Is a card open (or about to be)? One that is closing is not.
 pub fn open() -> bool { LOOK.with_borrow(|l| l.as_ref().is_some_and(|l| !l.leaving)) }
-/// The space bar was let go, and the card goes with it.
 pub fn owns_focus(h: HWND) -> bool {
     LOOK.try_with(|l| l.try_borrow().is_ok_and(|v| v.as_ref().is_some_and(|l| l.win == h || unsafe { IsChild(l.win, h) != 0 }))).unwrap_or(false)
 }
-pub fn key_up() {
-    release();
-    if crate::desk::pos_file().with_file_name("hold-preview").exists() { close(); }
+/// What the space bar does. The settings of Smooth Desktop leave a mark for the second and the third.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way { Both, Hold, Press }
+fn way() -> Way {
+    let mark = |name| crate::desk::pos_file().with_file_name(name).exists();
+    if mark("hold-preview") { Way::Hold } else if mark("press-preview") { Way::Press } else { Way::Both }
 }
-pub fn release() { HELD.set(false); }
+/// Held for longer than this, in milliseconds, the space bar only shows the card for as long as it is down.
+const LONG: u32 = 350;
+/// Does the card go when the space bar is let go after so long?
+fn goes(way: Way, held: u32) -> bool {
+    match way { Way::Both => held >= LONG, Way::Hold => true, Way::Press => false }
+}
+/// The space bar was let go. By the time of the messages: a card that takes a while to come makes no long press of a tap.
+pub fn key_up() { let_go(HELD.get().map_or(0, |since| (unsafe { GetMessageTime() } as u32).wrapping_sub(since))); }
+/// The same for who knows how long it was held.
+pub fn let_go(held: u32) {
+    release();
+    if open() && goes(way(), held) { close(); }
+}
+pub fn release() { HELD.set(None); }
 
 fn ask(win: HWND, path: PathBuf, sizes: (i32, i32)) {
     let id = LATEST.fetch_add(1, Relaxed) + 1;
@@ -176,7 +191,8 @@ fn done(id: usize, win: usize, it: Read) {
 
 /// The space bar is down. It repeats while it is held.
 pub fn show(h: HWND, path: &Path) {
-    if HELD.replace(true) { return; }
+    if HELD.get().is_some() { return; }
+    HELD.set(Some(unsafe { GetMessageTime() } as u32));
     if open() { close(); return; }
     unsafe {
         let (root, desk) = (GetAncestor(h, GA_ROOT), ondesk::on() || crate::desk());
@@ -607,6 +623,11 @@ mod tests {
             assert!(l.close.right() < l.open.x && l.open.right() < l.all.w && l.text.y >= l.open.bottom() && l.text.bottom() < l.all.h);
             if plays { assert!(l.text.bottom() <= l.play.y && l.play.right() < l.bar.x && l.times.bottom() < l.all.h); }
         }
+    }
+    #[test]
+    fn a_tap_leaves_the_card_and_a_long_press_takes_it_along() {
+        assert!(!goes(Way::Both, 0) && !goes(Way::Both, 120) && goes(Way::Both, LONG) && goes(Way::Both, 5000));
+        assert!(goes(Way::Hold, 10) && !goes(Way::Press, 5000));
     }
     #[test]
     fn the_card_stands_by_its_file() {

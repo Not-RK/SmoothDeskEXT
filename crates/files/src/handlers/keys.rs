@@ -36,6 +36,10 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
             if is(a) { return Some(a); }
         }
         let free = |m: u32, k: u32| !ALL.iter().any(|&a| a.tool() == Tool::Explorer && table[a as usize].matches(m, k));
+        // Backspace goes back, as in Explorer. The folder above is Alt+Up.
+        if vk == 0x08 && mods == 0 && free(0, 0x08) {
+            return Some(Action::ExplorerBack);
+        }
         if vk == 0x72 && mods == 0 && free(0, 0x72) {
             return Some(Action::ExplorerSearch);
         }
@@ -103,7 +107,8 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         nav(h, true); // Esc closes the search, as in Explorer
         return true;
     }
-    let (list, dir, paths) = selected();
+    let (list, dir) = ST.with_borrow(|st| (st.list, st.dir.clone()));
+    let paths = std::cell::LazyCell::new(|| selected().2); // read by few keys, and long with thousands of rows
     // Enter / Space / Left / Right on a date heading folds or unfolds its group
     let focus_hdr = ST.with_borrow(|st| {
         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);

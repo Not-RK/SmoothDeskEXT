@@ -79,6 +79,8 @@ pub enum Menu {
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// A paired device, by its name.
+    Bluetooth(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +125,8 @@ pub enum Field {
     Clips,
     Wallhaven,
     Music,
+    /// The search in the settings.
+    Find,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -164,6 +168,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Corners,
     IconSize,
     WorkAreaGap,
     EdgeGap,
@@ -253,6 +258,10 @@ pub enum Act {
     Wifi(bool),
     RefreshWifi,
     Bluetooth(bool),
+    /// Connect the paired audio device of this name, or let it go.
+    Link(String, bool),
+    /// Play through this connected device.
+    Prefer(String),
     Connect(String, bool),
     Disconnect,
     Output(String),
@@ -505,6 +514,7 @@ pub struct State {
     pub folder_edit: Option<String>,
     pub folder_view: Option<String>,
     pub start_grid: bool,
+    pub held: Vec<(isize, f32)>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -657,6 +667,7 @@ impl State {
             folder_edit: None,
             folder_view: None,
             start_grid: false,
+            held: vec![],
             drafts: Default::default(),
             field: None,
             results: vec![],

@@ -774,8 +774,12 @@ impl App {
                     Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
                     _ => return,
                 };
+                // Networks have to be looked for again; Windows says by itself when a Bluetooth device changes.
+                let again = matches!(cmd, net::Cmd::Scan);
                 let _ = self.to.net.send(cmd);
-                self.after(Tick::Rescan, 10_000);
+                if again {
+                    self.after(Tick::Rescan, 10_000);
+                }
             }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
@@ -1467,6 +1471,7 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
+        smooth_compose::painter::set_corners(cfg.look.corners / 100.0);
         smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
         smooth_core::i18n::set_typed(&util::typed_languages());
         self.gfx.shared.set_locale(smooth_core::i18n::tag());

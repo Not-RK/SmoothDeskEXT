@@ -68,6 +68,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         let mut ghiml: isize = 0;
         let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | view | if desk() { 0 } else { LVS_OWNERDATA } | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
         put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
+        put(list, LVM_SETCALLBACKMASK, LVIS_CUT as usize, 0); // or the icon views never ask which files are cut
         let mut fi: SHFILEINFOW = std::mem::zeroed();
         let il = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
         put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
@@ -83,6 +84,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             desk_alpha::attach(list);
             winrust_common::wallpaper::bmp(false); // made once, then only looked at
             reload_wall();
+            winrust_common::stages::done("wallpaper");
             // like explorer's desktop: wallpaper apps look for a SHELLDLL_DefView under Progman
             CreateWindowExW(WS_EX_LAYERED, w("SHELLDLL_DefView").as_ptr(), ptr::null(), WS_CHILD, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
             watch_desktop(h as isize);
@@ -115,6 +117,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             // system's own groups; it is shown instead of `list` while the folder is grouped by date in the icon view
             glist = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_ICON | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
             put(glist, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
+            put(glist, LVM_SETCALLBACKMASK, LVIS_CUT as usize, 0);
             // own image list with `GROUP_HEAD_PAD` blank pixels above each picture (see pad_group)
             let gl = ImageList_Create(thumb(), thumb() + ui::sc(GROUP_HEAD_PAD), ILC_COLOR32, 1, 16);
             ghiml = gl as isize;
@@ -137,11 +140,13 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         // and walks up from there to the desktop window: it must accept the drop too
         if desk() { preview::attach(list); let _ = sh::register_drop(h as _, h as isize); }
         if desk() {
+            winrust_common::stages::done("window");
             load(h, sh::desktop_dirs().into_iter().next().unwrap_or_default());
             use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
             let mut dirs: Vec<PathBuf> = [&FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos].iter().filter_map(|id| sh::known_dir(id)).collect();
             dirs.extend(pins::load(&[]));
             shellwin::register_resident(&dirs);
+            winrust_common::stages::done("icons");
             if !winrust_common::permanent::active() { classic::start(h); } // no window of Explorer comes up then
         } else {
             listing::start(h);

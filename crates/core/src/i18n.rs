@@ -294,6 +294,10 @@ pub fn decimal_comma() -> bool {
 pub fn tr(en: &'static str) -> &'static str {
     current().texts().one.get(en).copied().unwrap_or(en)
 }
+/// The English text behind a translation, so settings can be found in English in any language.
+pub fn english(s: &str) -> Option<&'static str> {
+    current().texts().one.iter().find(|(_, v)| **v == s).map(|(k, _)| *k)
+}
 /// Whether every language other than English has this text.
 pub fn known(en: &str) -> bool {
     LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))
