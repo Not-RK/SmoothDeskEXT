@@ -805,7 +805,7 @@ fn rows(l: &mut List, p: Page) {
                     "1.5s notification polling, Discord deep-link & universal Music bar · Bar & Notifications",
                     "Click Discord/Electron notifications to jump to chat, or enable Music island under Settings → Bar → Music.",
                     "Open Notifications",
-                    Act::Open(What::Settings(Page::Notifications)),
+                    Act::Open(What::Settings(Page::Alerts)),
                 ),
             ];
             for (idx, (title, sub, how, jump, act)) in tips.into_iter().enumerate() {
