@@ -881,7 +881,7 @@ impl App {
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
-            What::Start if self.st.folder_edit.is_some() => Some(Field::Folder),
+            What::Start if self.st.field == Some(Field::FolderName) => Some(Field::FolderName),
             What::Start | What::Find => Some(Field::Search),
             What::Music => Some(Field::Music),
             What::Clips => Some(Field::Clips),
@@ -1044,15 +1044,13 @@ impl App {
         let searching = matches!(self.panel(), Some(What::Start | What::Find)) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
-            VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.folder_edit.is_some() => {
-                self.st.folder_edit = None;
+            VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.field == Some(Field::FolderName) => {
                 self.set_field(Some(Field::Search));
                 self.dirty |= topic::VIEW;
                 return;
             }
-            VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.folder_view.is_some() && !searching => {
-                self.st.folder_view = None;
-                self.dirty |= topic::VIEW;
+            VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.start_folder.is_some() && !searching => {
+                self.show_folder(None);
                 return;
             }
             VK_ESCAPE => {
