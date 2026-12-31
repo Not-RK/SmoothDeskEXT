@@ -574,7 +574,7 @@ mod tests {
         c.bar.floating_panels = true;
         assert!(c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::Tray);
-        assert_eq!(c.bar.desktop_at(), DesktopAt::End);
+        assert_eq!(c.bar.desktop_at(), DesktopAt::Row);
         c.bar.show_desktop = Some(DesktopAt::Start);
         assert_eq!(c.bar.desktop_at(), DesktopAt::Start);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
