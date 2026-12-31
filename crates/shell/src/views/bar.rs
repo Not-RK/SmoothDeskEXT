@@ -372,26 +372,6 @@ pub fn battery(ui: &Ui, r: Rect, b: &smooth_platform::power::Battery) {
         ui.p.polygon(&bolt, 0.7, c.text);
     }
 }
-/// Measure and draw the same styled sections on the bar and in the live settings preview.
-pub(super) fn custom_clock(st: &State, sh: &Shared, ui: Option<&Ui>, format: &str, mut area: Rect) -> f32 {
-    use smooth_core::bar_clock::{display, sections, Section};
-    let start = area.x;
-    for (kind, pattern) in sections(format) {
-        if area.w <= 0.0 {
-            break;
-        }
-        let (size, weight, color) = match kind {
-            Section::Date => (13.0, 400, st.pal.dim),
-            Section::Time => (13.5, 600, st.pal.text),
-        };
-        let sample = display(st.now - st.now.rem_euclid(60) + 58, st.h24(), false, pattern);
-        let r = area.cut_left(sh.measure(&sample, size, weight, None).0.ceil() + 1.0);
-        if let Some(ui) = ui {
-            ui.text(&st.bar_clock(pattern), r, size, weight, color);
-        }
-    }
-    area.x - start
-}
 
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
