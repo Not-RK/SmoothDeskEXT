@@ -33,14 +33,24 @@
 - **Last updated:** 2026-12-31 (IST)
 - **Last agent:** Antigravity
 - **Latest release:** `v1.2.0` (on `main`)
-- **Current task/branch:** `main` — `v1.2.0` release (Batch 1–3 + Start 4×4 drag fix + About What's new)
+- **Current task/branch:** `feat/custom-visualizers` — Custom JSON Visualizer Themes + 4 new built-in styles (`Rings`, `Mirror`, `Dots`, `Spark`)
 - **Done on `main`:**
-  - `v1.1.0`, `v1.1.1`, `v1.1.2` released; `README.md` updated (`12943ec`).
+  - `v1.1.0`, `v1.1.1`, `v1.1.2`, **`v1.2.0`** released (`v1.2.0` live on GitHub Releases, release run `52947497535` green, `SmoothDeskEXT.exe` + `SHA256SUMS.txt` uploaded with full changelog).
   - **Batch 1 (`0b57762`):** Settings Search, Bluetooth Quick Connect + colored battery %, Lock Islands + Same Height, Round Corners Slider, Explorer Speedups & Crash-Safe Screenshots.
   - **Batch 2 (`feat/upstream-sync-b2` merged to `main`, CI `52936673120` green):** Battery Icon Styles, Custom Clock & Seconds Preview, Discord/Electron Notification Deep-Link, Windows Account DP, Full-Width Glass Bar Strip, Expanded 46-page Windows 11 Settings Search (`EXTRA_PAGES`), and 4×4 Start Drag-and-Drop Folders (`StartPins`, `StartFolder` sheet, `Field::FolderName`).
   - **Batch 3 (`feat/upstream-sync-b3` merged to `main`, CI `52941811218` green):** Precision Touchpad 3/4-Finger Gestures (`touchpad.rs`, `gesture.rs`), Mac-style Quick Look Spacebar tap/hold (`b4948f0`), Vertical/Upright Left & Right Bar placement (`0a706b9`, `e225c76`), 1.0.8 Polish (Permanent-mode startup toggle fix `a9de164`, typed-letter fade-in `8225ffa`, panel & rounded-corner glass shadows `761adfc`/`a28dec2`), 1.5s Instant Notification Polling (`notify.rs`), and interactive **What's new** guide cards in `Settings → About` (`Act::AboutTip`, `st.about_tip`).
-- **Next task:** Wait for user confirmation on `v1.2.0` OTA release (or dev artifact build if requested).
-- **Do not touch:** `v1.0.10` / `v1.1.0` / `v1.1.1` / `v1.1.2` tags; future releases/tags/version bumps without explicit user confirmation.
+  - **v1.2.0 Release Fixes (`3a83c70`, `4cccf55`, `b946a68`):** Fixed `Grab::Start` drag routing in `input.rs:125` so Start 4×4 drag-and-drop folders work, expanded About What's new to 7 cards, bumped `1.2.0` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`).
+- **Carry-Forward Plan (`feat/custom-visualizers`):**
+  1. **Already committed on `feat/custom-visualizers`:**
+     - `crates/core/src/visualizer.rs`: `VizBase` (`Glow`, `Bars`, `Wave`, `Border`, `Rings`, `Mirror`, `Dots`, `Spark`), `VizShape` (`Rect`, `Circle`, `Ring`), `VizLayer`, `CustomViz`, `EXAMPLE_JSON`, `list()`, `load()`, `ensure_example()`, and sandboxed `compile_expr()` (supports `b0..b4`, `i`, `n`, `left`, `right`, `top`, `bottom`, `cx`, `cy`, `span`, `scale`, `Abs`, `Min`, `Max`, `Clamp`, `Sin`, `Cos`, `Sqrt`, `Pow`, `Floor`, `Ceil`, `Round`).
+     - `crates/core/src/config.rs`: `VisualizerStyle` extended with `Rings, Mirror, Dots, Spark, Custom` + `Bar.visualizer_custom: String`.
+     - `crates/compose/Cargo.toml` + `crates/compose/src/parts.rs`: `BarViz::custom()` + `BarViz::build()` supporting modes `0..=7` and custom `layers` with dynamic `color()` updates.
+  2. **Remaining steps for next agent on `feat/custom-visualizers`:**
+     - **Step A (`state.rs` + `acts.rs`):** Add `custom_vizs: Vec<(String, smooth_core::visualizer::CustomViz)>` and `viz_version: u64` to `State` (populated on startup + `Act::VizReload` / `Act::VizOpenFolder` using `smooth_platform::util::data_dir().join("visualizers")` + `ensure_example`).
+     - **Step B (`overlay.rs`):** Update `viz_on` block (lines ~545-580): map `VisualizerStyle::Rings|Mirror|Dots|Spark|Custom` (`mode 4..=7`, or `CustomViz` via `BarViz::custom()`), include `viz_version` + `visualizer_custom` in `viz` rebuild key so hot-reload/switching rebuilds `BarViz`, and place `behind` layers at bottom vs top.
+     - **Step C (`views/settings.rs`):** In `Page::Bar → Music`, update `Visualizer style` picker with `"Rings"`, `"Mirror"`, `"Dots"`, `"Spark"`, `"Custom"` (when `Custom` is selected, show picker/buttons for `st.custom_vizs` + `"Open folder"` + `"Reload"` buttons). Use plain `&str` literals (not `tr("...")`) for new strings.
+     - **Step D (Verify & Test):** Push `feat/custom-visualizers`, run `gh workflow run ci.yml --ref feat/custom-visualizers --repo Not-RK/SmoothDeskEXT` until green, then run `artifact.yml` on `feat/custom-visualizers` for user testing. Only after user confirms it works, add `docs/VISUALIZERS.md` starter kit and merge to `main`.
+- **Do not touch:** `v1.0.10` / `v1.1.0` / `v1.1.1` / `v1.1.2` / `v1.2.0` tags; future releases/tags/version bumps without explicit user confirmation.
 
 ### Phase 2 Handoff — LastWave engine + native Music Widget (branch `integration/next-build`)
 - **Single source of truth:** `origin/integration/next-build` (NOT `main`). `main` and `v1.0.10` stay untouched until the final pass.
