@@ -8,8 +8,8 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{BarViz, Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Coming, Gfx, GlassStyle, Layer, Path, Shape, Thumbs};
-use smooth_core::config::{Edge, Hide, Island, VisualizerStyle};
+use smooth_compose::{Backdrop, Bitmap, Coming, Gfx, Glass, GlassStyle, Layer, Path, Shape, Thumbs};
+use smooth_core::config::{Backing, Edge, Hide, Island, VisualizerStyle};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -151,6 +151,8 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
     bars: ContainerVisual,
+    band: Option<Glass>,
+    pub filled: bool,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -227,6 +229,8 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             bars,
+            band: None,
+            filled: false,
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -281,6 +285,23 @@ impl Overlay {
         self.point(sx - self.m.x, sy - self.m.y)
     }
 
+    fn whole(&self, st: &State) -> bool {
+        let wanted = match st.cfg.bar.backing {
+            Backing::Off => false,
+            Backing::Filled => self.filled,
+            Backing::Always => !self.kept_off,
+        };
+        wanted && self.side == Side::Here
+    }
+    fn band_place(&self, st: &State, over: f32) -> Rect {
+        let (w, h) = (self.m.w as f32, self.m.h as f32);
+        let deep = ((crate::layout::bar_depth(st) + f32::from(st.cfg.bar.edge_gap) * 0.5) * self.scale).round();
+        if st.cfg.bar.edge == Edge::Top {
+            rect(-over, -over, w + 2.0 * over, deep + over)
+        } else {
+            rect(-over, h - deep, w + 2.0 * over, deep + over)
+        }
+    }
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, live: bool) -> Result<()> {
         let mut still = None;
@@ -323,6 +344,9 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
+        }
+        if let Some(b) = &self.band {
+            b.style(&self.style, &st.pal, Duration::from_millis(200))?;
         }
         self.target = None;
         Ok(())
@@ -542,6 +566,23 @@ impl Overlay {
             let _ = self.bars.Children().and_then(|c| c.Remove(&prev.visual));
         }
 
+        let whole = self.whole(st);
+        if whole && self.band.is_none() {
+            let b = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
+            b.style(&self.style, &st.pal, Duration::from_millis(200))?;
+            b.flat()?;
+            self.bars.Children()?.InsertAtBottom(&b.root)?;
+            self.band = Some(b);
+        }
+        if let Some(b) = &self.band {
+            b.move_to(Shape { rect: self.band_place(st, 4.0), radius: 0.0 }, None)?;
+            match (whole, b.visible()) {
+                (true, false) => b.show()?,
+                (false, true) => b.hide()?,
+                _ => {}
+            }
+        }
+
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
         }
@@ -563,6 +604,7 @@ impl Overlay {
                     layout::above(st, cx.ctx, anchor, s, 10.0)
                 }
                 What::Find => layout::upper(cx.ctx, s),
+                What::StartFolder(_) => p.from.center(s.0, s.1),
                 What::Settings(_) => {
                     let sz = shown.sheet_size.map(|(w, h)| (
                         w.clamp(crate::views::settings::MIN_W, (cx.ctx.w - 24.0).max(crate::views::settings::MIN_W)),
@@ -578,10 +620,22 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
+        let mut sheet = floating(&panel, true);
+        let mut folder_icon = None;
+        if let Some(p) = panel.as_ref().filter(|p| p.what == What::Start) {
+            if let Some(f) = st.start_folder() {
+                let from = grown.and_then(|(i, _)| places.iter().find(|x| x.0 == i)).map_or_else(|| rect_of(p), |x| x.1);
+                sheet = Some(Panel { what: What::StartFolder(f.id), monitor: p.monitor, from });
+            }
+            let change = sheet.as_ref().map(|p| &p.what).xor(self.sheet.as_ref().map(|s| &s.what));
+            if let Some(What::StartFolder(id)) = change {
+                folder_icon = self.surface(grown.map_or(Slot::Pop, |(i, _)| Slot::Bar(i))).and_then(|s| s.folder_icon(*id, self.scale));
+            }
+        }
         let under = [&self.pop, &self.sheet].into_iter().flatten().map(|s| s.rect).collect::<Vec<_>>();
         // The line of the quick search stays, and the list grows down from it.
         let middle = (0.5, if panel.as_ref().is_some_and(|p| p.what == What::Find) { 0.0 } else { 0.5 });
-        let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), middle), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
+        let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, sheet, middle), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         let mut opened = None;
         let lower: Vec<Rect> = self.bar.iter().map(|b| b.1.rect).chain(under).collect();
         for (slot, want, anchor) in slots {
@@ -609,18 +663,20 @@ impl Overlay {
                         }
                     }
                     let r = rect_of(&p);
-                    let over = matches!(p.what, What::Menu(_)) && lower.iter().any(|b| b.x < r.right() && r.x < b.right() && b.y < r.bottom() && r.y < b.bottom());
+                    let over = matches!(p.what, What::StartFolder(_)) || matches!(p.what, What::Menu(_)) && lower.iter().any(|b| b.x < r.right() && r.x < b.right() && b.y < r.bottom() && r.y < b.bottom());
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor, over)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
                         w if in_the_middle(w) => (r.cx(), r.cy()),
+                        What::StartFolder(_) => folder_icon.map_or((r.cx(), r.cy()), |i| (i.rect.cx() / self.scale, i.rect.cy() / self.scale)),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
                     let time = if matches!(p.what, What::Switcher | What::Find) { motion.popover().mul_f32(0.6) } else { motion.popover() };
                     let from = (at.0 * self.scale, at.1 * self.scale);
                     s.glass.wake(true)?;
                     if self.style.limited_host { s.glass.live_in(from, time)?; }
+                    else if matches!(p.what, What::StartFolder(_)) { s.unfold(&cx, folder_icon, motion.popover())?; }
                     else { s.glass.pop_in(from, time)?; }
                     // The line of the quick search opens to both sides.
                     if let Some(spring) = motion.panel().filter(|_| p.what == What::Find) {
@@ -638,7 +694,11 @@ impl Overlay {
                     if s.what == What::Find && motion.retreat().is_some() {
                         s.glass.move_to(narrow(s.glass.target(), 0.7), motion.retreat())?;
                     }
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    if matches!(s.what, What::StartFolder(_)) {
+                        s.fold(motion, folder_icon)?;
+                    } else {
+                        s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    }
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
@@ -1122,6 +1182,7 @@ impl Overlay {
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
+        soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
         self.leaving.retain_mut(|(s, c)| {
             let t = s.tick(now);
             soon(t);

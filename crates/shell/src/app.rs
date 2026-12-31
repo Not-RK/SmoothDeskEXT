@@ -43,6 +43,8 @@ pub(crate) enum DragTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Minute,
+    StartGroup,
+    BarClock,
     Second,
     Stats,
     /// Something the pill shows has run out.
@@ -491,6 +493,7 @@ impl App {
     fn settle(&mut self) -> Option<Instant> {
         if self.dirty != 0 {
             self.aside();
+            self.sync_bar_clock();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
             self.rehover();
@@ -503,6 +506,26 @@ impl App {
             }
         }
         self.timers.iter().map(|t| t.1).chain(next).min()
+    }
+
+    /// Sync before painting a newly revealed bar.
+    fn sync_bar_clock(&mut self) {
+        use smooth_core::bar_clock::{pattern, shows_seconds};
+        let g = &self.st.cfg.general;
+        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+        let preview = self.visible && self.panel() == Some(&What::Settings(Page::General));
+        let needed = bar && shows_seconds(&g.clock_format, g.show_seconds)
+            || preview && shows_seconds(pattern(self.st.draft(Field::ClockFormat)), false);
+        if !needed {
+            if self.waiting(Tick::BarClock) {
+                self.cancel(Tick::BarClock);
+            }
+        } else if !self.waiting(Tick::BarClock) {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            self.st.now = util::to_local(now.as_secs() as i64);
+            self.after(Tick::BarClock, 1000 - u64::from(now.subsec_millis()));
+            self.dirty |= topic::BAR_CLOCK;
+        }
     }
 
     fn refresh(&mut self, dirty: u32) {
@@ -622,6 +645,7 @@ impl App {
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
+            Tick::BarClock => self.dirty |= topic::BAR_CLOCK,
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
@@ -691,6 +715,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::StartGroup => self.arm_start_group(),
             Tick::Spin => {
                 let active = self.st.net.scanning || self.st.wifi_spin_until.is_some_and(|u| Instant::now() < u);
                 if active && self.panel() == Some(&What::Quick(Quick::Wifi)) {
@@ -1191,6 +1216,7 @@ impl App {
                 self.dirty |= topic::PRIVACY;
             }
             Msg::Notes(e) => self.notes(e),
+            Msg::Told(id, heard) => self.told(&id, heard),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
@@ -1304,8 +1330,11 @@ impl App {
                 let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
                 let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
                 if start.is_some() || bar.is_some() {
-                    let without = |v: Vec<String>| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>();
-                    let (start, bar) = (start.map(without), bar.map(without));
+                    let bar = bar.map(|v| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>());
+                    let start = start.map(|mut v| {
+                        v.set_pin(&id, false);
+                        v
+                    });
                     self.set(|c| {
                         c.bar.start_pins = start.or(c.bar.start_pins.take());
                         c.bar.pins = bar.or(c.bar.pins.take());
@@ -1740,7 +1769,11 @@ impl App {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
-        let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
+        let bar = st.cfg.bar.pins.as_deref().map(mend);
+        let mut start = st.cfg.bar.start_pins.clone();
+        if let Some(start) = &mut start {
+            start.mend(|id| mend(&[id.to_string()]).pop().unwrap_or_else(|| id.to_string()));
+        }
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
     }
@@ -1871,6 +1904,9 @@ impl App {
             }
         }
         self.covered = covered;
+        for s in &mut self.screens {
+            s.filled = self.covered.contains(&s.m.id);
+        }
         // The settings stay open next to other windows, but not on top of a video.
         if !wins::screenshot_in_progress() && self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
@@ -2086,8 +2122,8 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
-                self.st.folder_edit = None;
-                self.st.folder_view = None;
+                self.st.start_folder = None;
+                self.st.pin_drag = None;
                 if self.st.cfg.search.files {
                     smooth_platform::files::warm();
                 }
@@ -2157,7 +2193,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::ClockFormat, &c.general.clock_format), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -2308,7 +2344,7 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, click: None };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
@@ -2408,7 +2444,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None });
                 }
             }
         }

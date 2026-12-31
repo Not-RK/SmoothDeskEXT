@@ -1,5 +1,6 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
+use smooth_core::start::{Folder, StartPins, Tile};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
@@ -26,6 +27,7 @@ pub enum What {
     /// The clock and calendar, opened from the date and time in the status island.
     Clock,
     Start,
+    StartFolder(u32),
     /// The quick search in the upper part of the screen.
     Find,
     /// Native YouTube Music widget.
@@ -64,7 +66,7 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
-    StartFolder(String),
+    StartFolder(u32),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -110,7 +112,7 @@ pub enum Tab {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
-    Folder,
+    FolderName,
     Search,
     Todo,
     Agenda,
@@ -119,6 +121,7 @@ pub enum Field {
     Github,
     Calendar,
     Name,
+    ClockFormat,
     Font,
     Filter,
     /// The search in what was copied.
@@ -201,10 +204,12 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
-    GroupPin(String, Option<String>),
-    ViewFolder(Option<String>),
+    StartTile(Tile),
+    EditFolder(u32),
+    Ungroup(u32),
+    Group(String, Tile),
+    MoveOut(u32, String),
     StartView,
-    RemoveFolder(String),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -511,8 +516,8 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
-    pub folder_edit: Option<String>,
-    pub folder_view: Option<String>,
+    pub start_folder: Option<u32>,
+    pub pin_drag: Option<smooth_core::start::Drag>,
     pub start_grid: bool,
     pub held: Vec<(isize, f32)>,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -664,8 +669,8 @@ impl State {
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
-            folder_edit: None,
-            folder_view: None,
+            start_folder: None,
+            pin_drag: None,
             start_grid: false,
             held: vec![],
             drafts: Default::default(),
@@ -701,6 +706,9 @@ impl State {
     }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())
+    }
+    pub fn bar_clock(&self, format: &str) -> String {
+        smooth_core::bar_clock::display(self.now, self.h24(), self.cfg.general.show_seconds, format)
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
@@ -760,6 +768,17 @@ impl State {
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    }
+    /// What is pinned in Start: the user's choice, or else the pins of the taskbar.
+    pub fn start_pins(&self) -> StartPins {
+        self.cfg.bar.start_pins.clone().unwrap_or_else(|| {
+            let mut pins = StartPins::from_bar(self.pins());
+            pins.adopt(&self.cfg.bar.start_folders);
+            pins
+        })
+    }
+    pub fn start_folder(&self) -> Option<Folder> {
+        self.start_pins().folder(self.start_folder?).cloned()
     }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {

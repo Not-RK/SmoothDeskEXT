@@ -126,6 +126,7 @@ struct Head {
     /// The same with `{month}` and `{year}`.
     month_year: &'static str,
     months: Vec<&'static str>,
+    months_short: Vec<&'static str>,
     months_nominative: Vec<&'static str>,
     days: Vec<&'static str>,
     days_short: Vec<&'static str>,
@@ -159,6 +160,7 @@ impl Head {
             long_date: "{weekday}, {month} {day}",
             month_year: "{month} {year}",
             months: vec![],
+            months_short: vec![],
             months_nominative: vec![],
             days: vec![],
             days_short: vec![],
@@ -184,6 +186,7 @@ impl Head {
                 "long_date" => c.long_date = value,
                 "month_year" => c.month_year = value,
                 "months" => c.months = list(value),
+                "months_short" => c.months_short = list(value),
                 "months_nominative" => c.months_nominative = list(value),
                 "days" => c.days = list(value),
                 "days_short" => c.days_short = list(value),
@@ -333,6 +336,12 @@ pub fn weekday(w: usize) -> &'static str {
 pub fn weekday_short(w: usize) -> &'static str {
     name(|c| &c.days_short, w % 7)
 }
+pub fn month_short(m: u8) -> &'static str {
+    name(|c| &c.months_short, (m.max(1) as usize - 1) % 12)
+}
+pub fn date_month(m: u8) -> &'static str {
+    name(|c| &c.months, (m.max(1) as usize - 1) % 12)
+}
 pub fn month(m: u8) -> &'static str {
     name(|c| &c.months_nominative, (m.max(1) as usize - 1) % 12)
 }
@@ -347,7 +356,7 @@ pub fn capital(s: &str) -> String {
 }
 /// `Thursday, December 24` / `czwartek, 24 grudnia`.
 pub fn long_date(d: crate::date::Date) -> String {
-    let month = name(|c| &c.months, (d.m.max(1) as usize - 1) % 12);
+    let month = date_month(d.m);
     current().head().long_date.replace("{weekday}", weekday(d.weekday())).replace("{day}", &d.d.to_string()).replace("{month}", month)
 }
 

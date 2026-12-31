@@ -47,6 +47,7 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const POSITION: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    pub const BAR_CLOCK: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -57,6 +58,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Home => tr("Home").into(),
         What::Clock => tr("Date and time").into(),
         What::Start => tr("Start").into(),
+        What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name),
         What::Find => tr("Quick search").into(),
         What::Music => "YouTube Music".into(),
         What::Code => tr("Login code").into(),
@@ -81,7 +83,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Status) => CLOCK | BAR_CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
@@ -94,7 +96,7 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | ICONS | LISTS | EDIT | VIEW,
         What::Clock => NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
-        What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Find => SEARCH | ICONS | EDIT | VIEW,
         What::Music => MEDIA | ICONS | EDIT | VIEW,
         What::Code => PILL | VIEW,
@@ -107,6 +109,7 @@ pub fn topics(w: &What) -> u32 {
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
+        What::Settings(Page::General) => VIEW | EDIT | ICONS | CLOCK | BAR_CLOCK,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS,
     }
 }
@@ -168,7 +171,8 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Music => ("music".into(), format!("{:?}", st.yt_tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), st.folder_view.clone().unwrap_or_default()),
+        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::StartFolder(id) => (format!("folder{id}"), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}{}", settings::finding(st))),
         w => (format!("{w:?}"), String::new()),
     };
@@ -182,6 +186,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Home => home::size(st, ctx),
         What::Clock => clock::size(st, ctx),
         What::Start => start::size(st, ctx),
+        What::StartFolder(_) => start::folder_size(st, ctx),
         What::Find => find::size(st, ctx),
         What::Music => music::size(st, ctx),
         What::Code => bar::CODE_SIZE,
@@ -237,6 +242,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Home => home::draw(ui),
         What::Clock => clock::draw(ui),
         What::Start => start::draw(ui),
+        What::StartFolder(_) => start::folder(ui),
         What::Find => find::draw(ui),
         What::Music => music::draw(ui),
         What::Code => bar::code(ui),
@@ -274,6 +280,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Music => music::body(ui),
         What::Clock => home::clock_body(ui),
         What::Start => start::body(ui),
+        What::StartFolder(_) => start::folder_body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),

@@ -4,6 +4,7 @@
 @long_date = {month} {day}., {weekday}
 @month_year = {year}. {month}
 @months = január|február|március|április|május|június|július|augusztus|szeptember|október|november|december
+@months_short = jan.|febr.|márc.|ápr.|máj.|jún.|júl.|aug.|szept.|okt.|nov.|dec.
 @months_nominative = január|február|március|április|május|június|július|augusztus|szeptember|október|november|december
 @days = hétfő|kedd|szerda|csütörtök|péntek|szombat|vasárnap
 @days_short = H|K|Sze|Cs|P|Szo|V
@@ -257,6 +258,9 @@ Normal = Normál
 Large = Nagy
 Larger = Nagyobb
 Clock = Óra
+Show seconds = Másodpercek megjelenítése
+Custom format = Egyéni formátum
+Leave blank to use the clock settings above. = Hagyd üresen a fenti órabeállításokhoz.
 Week starts on Monday = A hét hétfőn kezdődik
 Start with Windows = Indítás a Windows-szal
 Replace the taskbar = A tálca lecserélése
