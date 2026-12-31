@@ -333,6 +333,53 @@ mod tests {
     }
 
     #[test]
+    fn two_layer_sunset_rings_theme_parses() {
+        const SUNSET: &str = r##"{
+  "name": "Sunset Rings",
+  "base": "rings",
+  "behind": true,
+  "alpha": 0.9,
+  "color": "#ff8a4c",
+  "layers": [
+    {
+      "shape": "ring",
+      "repeat": 5,
+      "x": "left + (i + 0.5) * (span / n) - (16 + 28 * b0) * scale / 2",
+      "y": "cy - (16 + 28 * b0) * scale / 2",
+      "w": "(16 + 28 * b0) * scale",
+      "h": "(16 + 28 * b0) * scale",
+      "stroke": "(1.5 + 3 * b1) * scale",
+      "alpha": 0.8
+    },
+    {
+      "shape": "rect",
+      "repeat": 3,
+      "x": "left + 12 * scale + i * ((span - 24 * scale) / n)",
+      "y": "top - 6 * scale - i * 4 * scale - 8 * b2 * scale",
+      "w": "(span - 24 * scale) / n",
+      "h": "(2 + 4 * b3) * scale",
+      "radius": "2 * scale",
+      "alpha": 0.55,
+      "color": "#ffd166"
+    }
+  ]
+}"##;
+        let dir = std::env::temp_dir().join(format!("smooth-viz-sunset-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("barbar.json"), SUNSET).unwrap();
+        let (themes, issues) = scan(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(issues.is_empty(), "unexpected issues: {issues:?}");
+        assert_eq!(themes.len(), 1);
+        assert_eq!(themes[0].0, "barbar");
+        assert_eq!(themes[0].1.name, "Sunset Rings");
+        assert_eq!(themes[0].1.base, VizBase::Rings);
+        assert_eq!(themes[0].1.layers.len(), 2);
+        assert!(themes[0].1.behind);
+    }
+
+    #[test]
     fn scan_keeps_valid_themes_and_reports_invalid_files() {
         let dir = std::env::temp_dir().join(format!("smooth-viz-scan-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
