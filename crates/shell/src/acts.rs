@@ -585,29 +585,61 @@ impl App {
                 }
                 self.dirty |= topic::VIEW;
             }
-            Act::YtSignIn => {
-                // One click: read the browser's saved YouTube cookies right away. The background
-                // thread opens the sign-in page only when the browser isn't signed in yet and then
-                // keeps checking by itself; the old attempt (if any) is canceled and ignored.
-                let browser = lastwave_ytmusic::auth::default_browser().or_else(|| lastwave_ytmusic::auth::browsers().into_iter().next());
-                let name = browser.map(|b| b.name).unwrap_or_else(|| "your browser".into());
-                if let Some(old) = self.st.yt_auth_cancel.take() {
-                    old.store(true, std::sync::atomic::Ordering::Relaxed);
+            Act::YtCookieOpen => {
+                // Open the music panel on its cookie paste card, whether the request came from the
+                // music panel's avatar or from Settings. A previous error is cleared for a fresh try.
+                self.st.yt_cookie_open = true;
+                self.st.yt_account_open = false;
+                self.st.yt_close_ask = false;
+                if matches!(self.st.yt_auth, Some(YtAuth::Failed(_))) {
+                    self.st.yt_auth = None;
+                }
+                self.open(What::Music, None, None);
+                self.set_field(Some(Field::YtCookie));
+                self.dirty |= topic::VIEW | topic::EDIT;
+            }
+            Act::YtCookieApply => self.yt_cookie_apply(),
+            Act::YtCookieClose => {
+                // Leave the saved sign-in as it is and stop any check still on its way.
+                if let Some(flag) = self.st.yt_auth_cancel.take() {
+                    flag.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 self.st.yt_auth_seq = self.st.yt_auth_seq.wrapping_add(1);
-                let seq = self.st.yt_auth_seq;
-                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                self.st.yt_auth_cancel = Some(cancel.clone());
-                self.st.yt_auth = Some(YtAuth::Checking(name));
-                self.dirty |= topic::VIEW;
-                crate::music::sign_in_from_browser(self.link.clone(), None, seq, cancel);
-            }
-            Act::YtSignInPick(i) => {
-                if let Some(YtAuth::Choose { pick, .. }) = self.st.yt_auth.take() {
-                    let _ = pick.send(i);
-                    self.st.yt_auth = Some(YtAuth::Working("Checking the chosen Google account…".into()));
+                self.st.yt_auth = None;
+                self.st.yt_cookie_open = false;
+                self.st.drafts.remove(&Field::YtCookie);
+                if self.panel() == Some(&What::Music) {
+                    self.set_field(Some(Field::Music));
+                    if !self.st.yt_service_stopped {
+                        self.ensure_yt();
+                        self.yt_fetch_account(false);
+                        self.yt_fetch_home(false);
+                        if self.st.yt_tab == MusicTab::Playlist {
+                            self.yt_fetch_playlists(false);
+                        }
+                    }
+                } else {
+                    self.set_field(None);
                 }
+                self.dirty |= topic::VIEW | topic::EDIT;
+            }
+            Act::YtAccountOpen => {
+                if self.st.yt_user.is_some() {
+                    self.st.yt_account_open = true;
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Act::YtAccountClose => {
+                self.st.yt_account_open = false;
                 self.dirty |= topic::VIEW;
+            }
+            Act::YtHistoryClear => {
+                if !self.st.yt_history.is_empty() {
+                    self.st.yt_history.clear();
+                    self.unsaved.history = true;
+                    self.after(Tick::Save, 100);
+                }
+                self.dirty |= topic::MEDIA | topic::VIEW;
             }
             Act::YtAuthCancel => {
                 // Stop the background thread from saving or opening anything more, and make sure
@@ -625,6 +657,8 @@ impl App {
                 }
                 self.st.yt_auth_seq = self.st.yt_auth_seq.wrapping_add(1);
                 self.st.yt_auth = Some(YtAuth::Working("Signing out…".into()));
+                self.st.yt_account_open = false;
+                self.st.yt_cookie_open = false;
                 self.dirty |= topic::VIEW;
                 crate::music::sign_out(self.link.clone());
             }
@@ -658,21 +692,8 @@ impl App {
                 self.st.yt_tab = tab;
                 match tab {
                     MusicTab::Home => self.yt_fetch_home(false),
-                    MusicTab::Lyrics => {
-                        self.yt_fetch_current_lyrics();
-                        self.want_lyrics();
-                    }
+                    MusicTab::Playlist => self.yt_fetch_playlists(false),
                     _ => {}
-                }
-                self.dirty |= topic::MEDIA | topic::VIEW;
-            }
-            Act::YtLyrics => {
-                self.st.yt_tab = if self.st.yt_tab == MusicTab::Lyrics { MusicTab::Home } else { MusicTab::Lyrics };
-                if self.st.yt_tab == MusicTab::Lyrics {
-                    self.yt_fetch_current_lyrics();
-                    self.want_lyrics();
-                } else {
-                    self.yt_fetch_home(false);
                 }
                 self.dirty |= topic::MEDIA | topic::VIEW;
             }
@@ -1047,6 +1068,7 @@ impl App {
             Field::FolderName => self.set_field(None),
             Field::Search | Field::Filter | Field::Clips | Field::Wallhaven | Field::Find => {}
             Field::Music => self.yt_search(text),
+            Field::YtCookie => self.yt_cookie_apply(),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -1099,6 +1121,24 @@ impl App {
             }
             Field::Name | Field::ClockFormat | Field::Font | Field::Github => self.set_field(None),
         }
+    }
+    /// Checks the pasted cookie header with YouTube in the background; the previous attempt (if
+    /// any) is canceled and its late answer ignored. The draft stays so a failure can be fixed.
+    pub(crate) fn yt_cookie_apply(&mut self) {
+        let header = self.st.draft(Field::YtCookie).trim().to_string();
+        if header.is_empty() {
+            return;
+        }
+        if let Some(old) = self.st.yt_auth_cancel.take() {
+            old.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.st.yt_auth_seq = self.st.yt_auth_seq.wrapping_add(1);
+        let seq = self.st.yt_auth_seq;
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.st.yt_auth_cancel = Some(cancel.clone());
+        self.st.yt_auth = Some(YtAuth::Working("Checking your cookie with YouTube…".into()));
+        self.dirty |= topic::VIEW;
+        crate::music::sign_in_with_cookie(self.link.clone(), header, seq, cancel);
     }
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {

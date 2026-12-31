@@ -895,6 +895,7 @@ impl App {
         match self.panel()? {
             What::Start if self.st.field == Some(Field::FolderName) => Some(Field::FolderName),
             What::Start | What::Find => Some(Field::Search),
+            What::Music if self.st.yt_cookie_open => Some(Field::YtCookie),
             What::Music => Some(Field::Music),
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Find),
@@ -935,7 +936,7 @@ impl App {
         let Some((left, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.x + s.rect.x, q))) else { return };
         let sh = self.gfx.shared.clone();
         let Some(t) = self.st.drafts.get_mut(&f) else { return };
-        let shown = if f == Field::WifiPassword { "•".repeat(t.len()) } else { t.text.clone() };
+        let shown = if matches!(f, Field::WifiPassword | Field::YtCookie) { "•".repeat(t.len()) } else { t.text.clone() };
         t.place(sh.char_at(&shown, size, 400, x - left), select);
         self.dirty |= topic::EDIT;
     }
@@ -954,8 +955,8 @@ impl App {
             VK_A if ctrl => t.select_all(),
             VK_C | VK_X | VK_INSERT if ctrl => {
                 let s = t.selected();
-                // A password is never copied out.
-                if !s.is_empty() && f != Field::WifiPassword {
+                // A password or cookie is never copied out.
+                if !s.is_empty() && !matches!(f, Field::WifiPassword | Field::YtCookie) {
                     clipboard::write(host, &clipboard::Clip::Text(s));
                     if k == VK_X {
                         t.insert("");
@@ -1062,6 +1063,14 @@ impl App {
             VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.field == Some(Field::FolderName) => {
                 self.set_field(Some(Field::Search));
                 self.dirty |= topic::VIEW;
+                return;
+            }
+            VK_ESCAPE if self.panel() == Some(&What::Music) && self.st.yt_cookie_open => {
+                self.act(Act::YtCookieClose, self.keyboard());
+                return;
+            }
+            VK_ESCAPE if self.panel() == Some(&What::Music) && self.st.yt_account_open => {
+                self.act(Act::YtAccountClose, self.keyboard());
                 return;
             }
             VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.start_folder.is_some() && !searching => {

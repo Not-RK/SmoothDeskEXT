@@ -11,6 +11,7 @@ use smooth_core::ics::Event;
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
+use serde::{Deserialize, Serialize};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use std::cell::RefCell;
@@ -134,6 +135,8 @@ pub enum Field {
     Clips,
     Wallhaven,
     Music,
+    /// The YouTube cookie header pasted into the music panel's sign-in card.
+    YtCookie,
     /// The search in the settings.
     Find,
 }
@@ -144,7 +147,8 @@ pub enum MusicTab {
     Home,
     Results,
     Queue,
-    Lyrics,
+    History,
+    Playlist,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -185,17 +189,32 @@ pub enum Slide {
     PillWidth,
 }
 
-/// Steps of the YouTube Music browser-cookie sign-in shown in Settings.
+/// Steps of the YouTube Music cookie sign-in shown in Settings and the music panel.
 pub enum YtAuth {
-    /// Reading the browsers' saved YouTube login cookie right after clicking Sign in; holds the
-    /// default browser's name for the status line.
-    Checking(String),
-    /// Background work: checking the chosen account or signing out.
+    /// Background work: checking a pasted cookie with YouTube or signing out.
     Working(String),
-    /// Several Google accounts were found in the browser; waiting for a pick.
-    Choose { accounts: Vec<(String, String)>, pick: std::sync::mpsc::Sender<usize> },
     Failed(String),
 }
+
+/// A song played on YouTube Music, kept locally for the Music panel's History tab.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YtHistoryEntry {
+    pub uri: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub duration_ms: u32,
+    /// Unix time in milliseconds when it started playing.
+    #[serde(default)]
+    pub played_at: u64,
+}
+
+/// How many played songs the History tab keeps.
+pub const YT_HISTORY_MAX: usize = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Session {
@@ -322,16 +341,24 @@ pub enum Act {
     YtQueue(String),
     YtSkipTo(String),
     YtTab(MusicTab),
-    YtLyrics,
     /// Jump the current track to this many seconds (lyric row or sheet seek bar).
     SeekTo(f64),
     /// Restart the track when it is past a few seconds, else go to the previous song.
     LyricsPrev,
     /// Pin or unpin the lyric sheet from its header chip.
     LyricsPin,
-    /// Browser-cookie sign-in steps for Settings -> Bar -> Music -> YouTube Music account.
-    YtSignIn,
-    YtSignInPick(usize),
+    /// Open the cookie paste card in the music panel (also from Settings).
+    YtCookieOpen,
+    /// Send the pasted cookie header to `sign_in_with_cookie`.
+    YtCookieApply,
+    /// Close the cookie paste card without changing the saved sign-in.
+    YtCookieClose,
+    /// Show or hide the account sheet in the music panel.
+    YtAccountOpen,
+    YtAccountClose,
+    /// Forget the locally kept YouTube Music history.
+    YtHistoryClear,
+    /// Cancel the background cookie sign-in or sign-out.
     YtAuthCancel,
     YtSignOut,
     YtRefresh,
@@ -588,8 +615,18 @@ pub struct State {
     pub yt_account_checked: bool,
     /// Library counts of the signed-in account.
     pub yt_library: Option<crate::music::YtLibrary>,
-    /// Browser-cookie sign-in in progress or waiting for the user.
+    /// Cookie sign-in or sign-out in progress, or the last failure.
     pub yt_auth: Option<YtAuth>,
+    /// The music panel's cookie paste card is showing in place of the tabs.
+    pub yt_cookie_open: bool,
+    /// The music panel's account sheet is showing in place of the tabs.
+    pub yt_account_open: bool,
+    /// Recently played songs, newest first, kept in `yt_history.json`.
+    pub yt_history: Vec<YtHistoryEntry>,
+    /// Library playlists of the signed-in account; `None` until loaded.
+    pub yt_playlists: Option<Vec<lastwave_core::catalog::PlaylistInfo>>,
+    pub yt_playlists_loading: bool,
+    pub yt_playlists_error: Option<String>,
     /// The music panel's "End YouTube Music service?" confirmation is showing.
     pub yt_close_ask: bool,
     /// The YouTube Music engine was closed from the panel and stays off until asked for.
@@ -771,6 +808,12 @@ impl State {
             yt_account_checked: false,
             yt_library: None,
             yt_auth: None,
+            yt_cookie_open: false,
+            yt_account_open: false,
+            yt_history: vec![],
+            yt_playlists: None,
+            yt_playlists_loading: false,
+            yt_playlists_error: None,
             yt_close_ask: false,
             yt_service_stopped: false,
             yt_auth_seq: 0,

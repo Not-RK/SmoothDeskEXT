@@ -462,6 +462,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle("Lock the islands", "They keep their places and cannot be dragged", cfg.bar.locked, |c| c.bar.locked ^= true);
             l.toggle("Same height for all islands", "Every island on the bar is as tall as the tallest one", cfg.bar.same_height, |c| c.bar.same_height ^= true);
+            l.toggle("Merge islands into one dock", "One continuous glass pill for the islands, with thin dividers", cfg.bar.merged_dock, |c| c.bar.merged_dock ^= true);
             if cfg.bar.edge.upright() {
                 l.note("Beside an upright bar panels always float.");
             } else if !cfg.bar.locked {
@@ -586,24 +587,14 @@ fn rows(l: &mut List, p: Page) {
                 }
                 l.section("YouTube Music account");
                 match &st.yt_auth {
-                    Some(YtAuth::Checking(_)) => {
-                        l.note("Reading the YouTube login cookie saved in your browser. No browser window is opened.");
-                        l.button("Sign in with Google", "Uses the Google account already signed in to your browser; cookies stay on this PC", "Cancel", Act::YtAuthCancel);
-                    }
                     Some(YtAuth::Working(step)) => {
                         l.note(step);
-                    }
-                    Some(YtAuth::Choose { accounts, .. }) => {
-                        l.note("Several Google accounts are signed in to this browser. Pick the one to use:");
-                        for (i, (name, email)) in accounts.iter().enumerate() {
-                            l.button(name, email, "Use", Act::YtSignInPick(i));
-                        }
-                        l.button("Another account", "Leave the saved sign-in as it is", "Cancel", Act::YtAuthCancel);
+                        l.button("YouTube Music account", "Stop this and leave the saved sign-in as it is", "Cancel", Act::YtAuthCancel);
                     }
                     Some(YtAuth::Failed(err)) => {
                         l.note(&format!("Sign-in didn't finish: {err}"));
-                        l.button("Sign in with Google", "Open YouTube's sign-in page again and retry", "Try again", Act::YtSignIn);
-                        l.button("Google account", "Dismiss this message", "Dismiss", Act::YtAuthCancel);
+                        l.button("Add YouTube cookie", "Open the paste card in the music panel and try again", "Try again", Act::YtCookieOpen);
+                        l.button("YouTube Music account", "Dismiss this message", "Dismiss", Act::YtAuthCancel);
                     }
                     None => match &st.yt_user {
                         Some(u) => {
@@ -614,10 +605,11 @@ fn rows(l: &mut List, p: Page) {
                                 None => "Loading library counts…".to_string(),
                             };
                             l.button("YouTube Music library", &stats, "Sign out", Act::YtSignOut);
-                            l.note("Sign-in cookies stay on this PC, encrypted for your Windows account (%LOCALAPPDATA%\\lastwave\\secrets), and are only sent to YouTube Music. Temporary browser cookie exports are deleted right after reading.");
+                            l.button("Replace YouTube cookie", "Paste a new Cookie header in the music panel", "Replace cookie", Act::YtCookieOpen);
+                            l.note("Sign-in cookies stay on this PC, encrypted for your Windows account (%LOCALAPPDATA%\\lastwave\\secrets), and are only sent to YouTube Music. Cookies are never uploaded or logged.");
                         }
                         None => {
-                            l.button("Sign in with Google", "Uses the Google account already signed in to your browser. Cookies are read locally and stay on this PC.", "Sign in", Act::YtSignIn);
+                            l.button("Add YouTube cookie", "Copy the Cookie request header from a signed-in music.youtube.com tab. It stays on this PC, encrypted for your Windows account.", "Add cookie", Act::YtCookieOpen);
                         }
                     },
                 }

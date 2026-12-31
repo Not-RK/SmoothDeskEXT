@@ -129,6 +129,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub history: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -295,6 +296,7 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.yt_history = store::load(&file("yt_history.json"));
         st.battery = power::battery();
         if !run.trial && !run.hands_off {
             if !shell::active() {
@@ -666,7 +668,6 @@ impl App {
         }
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         bar && self.st.cfg.bar.order.contains(&Island::Music)
-            || panel == Some(&What::Music) && self.st.yt_tab == MusicTab::Lyrics
     }
 
     /// Whether a karaoke line on show is filling in right now, so it is worth painting every frame.
@@ -2205,15 +2206,16 @@ impl App {
             What::Clips => self.open_clips(),
             What::Music => {
                 self.st.yt_close_ask = false;
-                // A service the user closed from the panel stays off until Start service (or a play).
-                if !self.st.yt_service_stopped {
+                if self.st.yt_cookie_open {
+                    self.set_field(Some(Field::YtCookie));
+                } else if !self.st.yt_service_stopped {
+                    // A service the user closed from the panel stays off until Start service (or a play).
                     self.set_field(Some(Field::Music));
                     self.ensure_yt();
                     self.yt_fetch_account(false);
                     self.yt_fetch_home(false);
-                    if self.st.yt_tab == MusicTab::Lyrics {
-                        self.want_lyrics();
-                        self.yt_fetch_current_lyrics();
+                    if self.st.yt_tab == MusicTab::Playlist {
+                        self.yt_fetch_playlists(false);
                     }
                 }
             }
@@ -2757,7 +2759,7 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size || was.bar.merged_dock != now.bar.merged_dock {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;
@@ -2781,6 +2783,9 @@ impl App {
         }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
+        }
+        if u.history {
+            ok &= store::save(&file("yt_history.json"), &st.yt_history).is_ok();
         }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
@@ -2858,11 +2863,7 @@ impl App {
         if self.st.lyrics_on {
             return true;
         }
-        match self.shown.panel.as_ref().map(|p| &p.what) {
-            Some(What::Lyrics) => true,
-            Some(What::Music) => self.st.yt_tab == MusicTab::Lyrics,
-            _ => false,
-        }
+        matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Lyrics))
     }
 
     /// Ask for the lyrics of what Windows is playing through SMTC, once per track while they are wanted.
@@ -2926,8 +2927,25 @@ impl App {
                     // Keep what played this session for the Home panel's song list.
                     let row = track.to_track();
                     self.st.yt_recent.retain(|t| t.uri != row.uri);
-                    self.st.yt_recent.insert(0, row);
+                    self.st.yt_recent.insert(0, row.clone());
                     self.st.yt_recent.truncate(6);
+                    // Keep what played locally for the History tab, newest first.
+                    let played_at = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis() as u64);
+                    let entry = YtHistoryEntry {
+                        uri: row.uri.clone(),
+                        title: row.name.clone(),
+                        artist: if row.artists.is_empty() { "YouTube Music".to_string() } else { row.artists.join(", ") },
+                        image: row.image_url.clone(),
+                        duration_ms: row.duration_ms,
+                        played_at,
+                    };
+                    self.st.yt_history.retain(|h| h.uri != entry.uri);
+                    self.st.yt_history.insert(0, entry);
+                    self.st.yt_history.truncate(YT_HISTORY_MAX);
+                    self.unsaved.history = true;
+                    self.after(Tick::Save, 400);
                     self.st.yt_track = Some(track);
                     self.st.yt_loading = false;
                     self.st.yt_error = None;
@@ -3057,14 +3075,24 @@ impl App {
                             if let Some(yt) = &self.yt {
                                 yt.fetch_library();
                             }
+                            // The Playlist tab may have been opened before the account answer came.
+                            if self.st.yt_tab == MusicTab::Playlist && self.st.yt_playlists.is_none() && !self.st.yt_playlists_loading {
+                                self.yt_fetch_playlists(false);
+                            }
                         } else {
                             self.st.yt_library = None;
+                            self.st.yt_playlists = None;
+                            self.st.yt_playlists_loading = false;
+                            self.st.yt_playlists_error = None;
                         }
                     }
                     Err(_) => {
                         // A stale or unreadable sign-in just leaves the account card signed out.
                         self.st.yt_user = None;
                         self.st.yt_library = None;
+                        self.st.yt_playlists = None;
+                        self.st.yt_playlists_loading = false;
+                        self.st.yt_playlists_error = None;
                     }
                 }
                 self.dirty |= topic::MEDIA | topic::VIEW;
@@ -3075,14 +3103,19 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
-            YtMsg::Auth(crate::music::YtAuthMsg::Choose { seq, accounts, pick }) => {
-                if seq == self.st.yt_auth_seq {
-                    self.st.yt_auth = Some(YtAuth::Choose { accounts, pick });
-                    self.dirty |= topic::VIEW;
+            YtMsg::Playlists { result } => {
+                self.st.yt_playlists_loading = false;
+                match result {
+                    Ok(list) => {
+                        self.st.yt_playlists = list;
+                        self.st.yt_playlists_error = None;
+                    }
+                    Err(e) => self.st.yt_playlists_error = Some(e),
                 }
+                self.dirty |= topic::MEDIA | topic::VIEW | topic::ICONS;
             }
             YtMsg::Auth(crate::music::YtAuthMsg::Done { seq, result }) => {
-                // An answer of an older attempt (after Cancel or a new Sign in) is ignored.
+                // An answer of an older attempt (after Cancel or another Apply) is ignored.
                 if seq != self.st.yt_auth_seq {
                     return;
                 }
@@ -3096,6 +3129,16 @@ impl App {
                         self.st.yt_home_loading = false;
                         self.st.yt_error = None;
                         self.st.yt_auth = None;
+                        self.st.yt_cookie_open = false;
+                        self.st.yt_account_open = false;
+                        self.st.drafts.remove(&Field::YtCookie);
+                        self.st.yt_playlists = None;
+                        self.st.yt_playlists_loading = false;
+                        self.st.yt_playlists_error = None;
+                        self.st.yt_tab = MusicTab::Home;
+                        if self.panel() == Some(&What::Music) {
+                            self.set_field(Some(Field::Music));
+                        }
                         // Cookies changed on disk: the engine is made again so every client and
                         // the player read the new sign-in, and playback starts clean.
                         self.st.yt_service_stopped = false;
@@ -3103,6 +3146,7 @@ impl App {
                         self.yt_clear_playback();
                         self.yt_fetch_account(true);
                         self.yt_fetch_home(true);
+                        self.yt_fetch_playlists(true);
                         self.say("YouTube Music", "Signed in");
                     }
                     Err(e) => self.st.yt_auth = Some(YtAuth::Failed(e)),
@@ -3121,6 +3165,22 @@ impl App {
                         self.st.yt_recent.clear();
                         self.st.yt_auth = None;
                         self.st.yt_auth_cancel = None;
+                        self.st.yt_cookie_open = false;
+                        self.st.yt_account_open = false;
+                        self.st.drafts.remove(&Field::YtCookie);
+                        if self.st.field == Some(Field::YtCookie) {
+                            let target = if self.panel() == Some(&What::Music) { Some(Field::Music) } else { None };
+                            self.set_field(target);
+                        }
+                        self.st.yt_playlists = None;
+                        self.st.yt_playlists_loading = false;
+                        self.st.yt_playlists_error = None;
+                        // The kept history belongs to the account that just signed out.
+                        if !self.st.yt_history.is_empty() {
+                            self.st.yt_history.clear();
+                            self.unsaved.history = true;
+                            self.after(Tick::Save, 100);
+                        }
                         self.st.yt_close_ask = false;
                         self.st.yt_account_checked = true;
                         self.st.yt_service_stopped = false;
@@ -3231,15 +3291,41 @@ impl App {
         }
     }
 
-    /// Re-reads the account, library counts and Home feed (the "Re-sync" button).
+    /// Loads the signed-in account's library playlists for the Playlist tab (again when `force`).
+    pub(crate) fn yt_fetch_playlists(&mut self, force: bool) {
+        if self.st.yt_service_stopped {
+            return;
+        }
+        if self.st.yt_playlists_loading || (!force && self.st.yt_playlists.is_some()) {
+            return;
+        }
+        if self.st.yt_user.is_none() {
+            return;
+        }
+        if self.ensure_yt().is_none() {
+            return;
+        }
+        self.st.yt_playlists_loading = true;
+        self.st.yt_playlists_error = None;
+        if let Some(yt) = &self.yt {
+            yt.fetch_playlists();
+        }
+        self.dirty |= topic::MEDIA | topic::VIEW;
+    }
+
+    /// Re-reads the account, library counts, playlists and Home feed (the "Re-sync" button).
     pub(crate) fn yt_refresh(&mut self) {
         self.st.yt_close_ask = false;
         self.st.yt_service_stopped = false;
         self.st.yt_home = None;
         self.st.yt_library = None;
         self.st.yt_auth = None;
+        self.st.yt_playlists = None;
+        self.st.yt_playlists_loading = false;
+        self.st.yt_playlists_error = None;
         self.yt_fetch_account(true);
         self.yt_fetch_home(true);
+        self.yt_fetch_playlists(true);
     }
 }
 

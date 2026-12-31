@@ -225,6 +225,8 @@ pub struct Bar {
     pub locked: bool,
     /// Every island on the bar is as tall as the tallest one.
     pub same_height: bool,
+    /// The islands of a horizontal bar sit in one continuous glass dock with thin dividers.
+    pub merged_dock: bool,
     pub hide: Hide,
     pub backing: Backing,
     /// Only while the bar never hides.
@@ -426,6 +428,7 @@ impl Default for Bar {
             floating_panels: false,
             locked: false,
             same_height: false,
+            merged_dock: false,
             hide: Hide::Never,
             backing: Backing::Off,
             reserve_space: true,
@@ -610,6 +613,16 @@ mod tests {
         assert_eq!(Config::parse("[bar]\npill_fixed = true\npill_fixed_w = \"wide\"").bar.pill_fixed_w, 248.0);
         assert!(Config::parse("[bar]\npill_fixed = false").bar.lyrics_on_pill);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn merged_dock_is_off_by_default_and_round_trips() {
+        let c = Config::default();
+        assert!(!c.bar.merged_dock);
+        assert!(!Config::parse("[bar]\nsame_height = true").bar.merged_dock);
+        let on = Config::parse("[bar]\nmerged_dock = true");
+        assert!(on.bar.merged_dock);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&on).unwrap()), on);
     }
 
     #[test]

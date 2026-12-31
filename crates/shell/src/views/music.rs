@@ -1,8 +1,9 @@
-//! YouTube Music panel: compact Home with Quick dial and songs, search results, queue, lyrics,
-//! a universal mini-player for YouTube Music or Windows SMTC, and the account avatar.
+//! YouTube Music panel: compact Home with Quick dial and songs, search results, queue, local
+//! history, account playlists, the cookie sign-in card, the account sheet, a universal mini-player
+//! for YouTube Music or Windows SMTC, and the account avatar.
 use crate::state::*;
 use crate::ui::*;
-use lastwave_core::catalog::Track;
+use lastwave_core::catalog::{PlaylistInfo, Track};
 use lastwave_core::home::HomeItem;
 use smooth_core::{rect, Rect};
 
@@ -10,12 +11,13 @@ pub const W: f32 = 488.0;
 pub const H: f32 = 448.0;
 const PAD: f32 = 14.0;
 const ROW: f32 = 54.0;
-const LYRIC_ROW: f32 = 28.0;
 const SONG_ROW: f32 = 36.0;
 const DIAL_COLS: usize = 6;
 const DIAL_H: f32 = 74.0;
 const DIAL_GAP: f32 = 6.0;
 const SECTION_H: f32 = 22.0;
+/// Header row of the History and Playlist lists: section title plus the gap under it.
+const LIST_HEAD: f32 = 30.0;
 const FOOTER_H: f32 = 52.0;
 
 pub fn size(_st: &State, ctx: Ctx) -> (f32, f32) {
@@ -132,7 +134,8 @@ pub fn draw(ui: &mut Ui) {
     ui.sign(g::HEADPHONES, logo.center(14.0, 14.0), 13.0, c.on_accent);
     head.cut_left(8.0);
     let av = head.cut_right(28.0).center(28.0, 28.0);
-    let avatar_act = Act::Open(What::Settings(Page::Bar));
+    // Signed out the avatar opens the cookie paste card; signed in it opens the account sheet.
+    let avatar_act = if st.yt_user.is_some() { Act::YtAccountOpen } else { Act::YtCookieOpen };
     ui.spot(av, "YouTube Music account", 14.0, avatar_act);
     match &st.yt_user {
         Some(u) => {
@@ -144,7 +147,7 @@ pub fn draw(ui: &mut Ui) {
             ui.sign(g::PERSON, av.center(16.0, 16.0), 13.0, c.dim);
         }
     }
-    if !st.yt_close_ask && !st.yt_service_stopped {
+    if !st.yt_close_ask && !st.yt_service_stopped && !st.yt_cookie_open && !st.yt_account_open {
         head.cut_right(4.0);
         ui.icon_button(head.cut_right(26.0).center(24.0, 24.0), g::REFRESH, "Refresh Home", Act::YtRefresh);
         head.cut_right(6.0);
@@ -155,8 +158,11 @@ pub fn draw(ui: &mut Ui) {
     ui.text("YouTube Music", head, 15.0, 600, c.text);
     a.cut_top(8.0);
 
-    // The panel body becomes either the close confirmation or the closed-service screen, so no
-    // control underneath stays clickable while the question is showing.
+    // The panel body becomes one of the cards below, so no control underneath stays clickable.
+    if st.yt_cookie_open {
+        yt_cookie_card(ui, a);
+        return;
+    }
     if st.yt_close_ask {
         yt_close_confirm(ui, a);
         return;
@@ -165,12 +171,18 @@ pub fn draw(ui: &mut Ui) {
         yt_service_off(ui, a);
         return;
     }
+    if st.yt_account_open {
+        if let Some(u) = &st.yt_user {
+            yt_account_card(ui, a, u);
+            return;
+        }
+    }
 
     // Search.
     ui.field(a.cut_top(32.0), Field::Music, "Search songs, artists, albums", Some(g::SEARCH), 12.5);
     a.cut_top(8.0);
 
-    // Tabs: Home, Results (once there is a search), Queue, Lyrics.
+    // Tabs: Home, Results (once there is a search), Queue, History, Playlist.
     let mut items = vec![("Home".to_string(), st.yt_tab == MusicTab::Home, Act::YtTab(MusicTab::Home))];
     if !st.yt_results.is_empty() || st.yt_searching || st.yt_tab == MusicTab::Results {
         items.push(("Results".to_string(), st.yt_tab == MusicTab::Results, Act::YtTab(MusicTab::Results)));
@@ -180,7 +192,8 @@ pub fn draw(ui: &mut Ui) {
         st.yt_tab == MusicTab::Queue,
         Act::YtTab(MusicTab::Queue),
     ));
-    items.push(("Lyrics".to_string(), st.yt_tab == MusicTab::Lyrics, Act::YtTab(MusicTab::Lyrics)));
+    items.push(("History".to_string(), st.yt_tab == MusicTab::History, Act::YtTab(MusicTab::History)));
+    items.push(("Playlist".to_string(), st.yt_tab == MusicTab::Playlist, Act::YtTab(MusicTab::Playlist)));
     ui.segments(a.cut_top(32.0), &items);
     a.cut_top(8.0);
 
@@ -226,23 +239,112 @@ pub fn draw(ui: &mut Ui) {
                 ui.out.body = Some((a, st.yt_queue.len() as f32 * ROW));
             }
         }
-        MusicTab::Lyrics => {
-            let count = if let Some(l) = &st.yt_lyrics {
-                l.lines.len()
-            } else if st.yt_track.is_none() {
-                st.lyrics.len()
+        MusicTab::History => {
+            if st.yt_history.is_empty() {
+                ui.empty(a, g::HEADPHONES, "No history yet", "Songs you play show up here");
             } else {
-                0
-            };
-            if count > 0 {
-                ui.out.body = Some((a, count as f32 * LYRIC_ROW));
-            } else if st.yt_lyrics_pending || st.yt_track.is_none() && st.lyrics_pending {
-                ui.empty(a, g::TEXT, "Finding lyrics.", "Synced lyrics from LRCLIB");
+                ui.out.body = Some((a, LIST_HEAD + st.yt_history.len() as f32 * ROW));
+            }
+        }
+        MusicTab::Playlist => {
+            if st.yt_user.is_none() {
+                ui.empty(a, g::HEADPHONES, "Sign in to see playlists", "Add your YouTube cookie to load your library");
+                ui.button(rect(a.cx() - 68.0, a.bottom() - 38.0, 136.0, 30.0), None, "Add cookie", Kind::Primary, Act::YtCookieOpen);
+            } else if st.yt_playlists_loading && st.yt_playlists.is_none() {
+                ui.empty(a, g::HEADPHONES, "Loading playlists.", "Your YouTube Music library");
+            } else if st.yt_playlists_error.is_some() {
+                ui.empty(a, g::HEADPHONES, "Playlists didn't load", "Check your connection and try again");
+                ui.button(rect(a.cx() - 44.0, a.bottom() - 38.0, 88.0, 30.0), None, "Reload", Kind::Normal, Act::YtRefresh);
+            } else if let Some(list) = &st.yt_playlists {
+                if list.is_empty() {
+                    ui.empty(a, g::HEADPHONES, "No playlists yet", "Playlists you create or save show up here");
+                } else {
+                    ui.out.body = Some((a, LIST_HEAD + list.len() as f32 * ROW));
+                }
             } else {
-                ui.empty(a, g::TEXT, "No lyrics available", "Play a track to load synced lyrics");
+                // Signed in but nothing was asked for yet: look like loading until the answer comes.
+                ui.empty(a, g::HEADPHONES, "Loading playlists.", "Your YouTube Music library");
             }
         }
     }
+}
+
+/// Cookie paste card shown in place of the panel body while adding a YouTube sign-in, and the
+/// "checking" step while YouTube answers.
+fn yt_cookie_card(ui: &mut Ui, a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let working = matches!(st.yt_auth, Some(YtAuth::Working(_)));
+    let w = a.w.min(430.0);
+    let h = if working { 164.0 } else { 336.0 };
+    let card = rect(a.cx() - w / 2.0, a.cy() - h / 2.0, w, h);
+    ui.p.fill(card, 18.0, c.card);
+    if working {
+        let step = match &st.yt_auth {
+            Some(YtAuth::Working(step)) => step.as_str(),
+            _ => "",
+        };
+        let icon = rect(card.cx() - 18.0, card.y + 20.0, 36.0, 36.0);
+        ui.p.fill(icon, 18.0, c.accent.alpha(0.20));
+        ui.sign(g::HEADPHONES, icon, 17.0, c.accent);
+        ui.center("Checking your cookie", rect(card.x + 16.0, card.y + 64.0, card.w - 32.0, 22.0), 15.0, 600, c.text);
+        ui.center(step, rect(card.x + 16.0, card.y + 90.0, card.w - 32.0, 18.0), 12.0, 400, c.dim);
+        ui.button(rect(card.cx() - 70.0, card.bottom() - 50.0, 140.0, 34.0), None, "Cancel", Kind::Normal, Act::YtAuthCancel);
+        return;
+    }
+    let inner = card.inset(22.0, 18.0);
+    let mut y = inner.y;
+    ui.text("Add YouTube cookie", rect(inner.x, y, inner.w, 22.0), 15.5, 600, c.text);
+    y += 24.0;
+    ui.text("Copy the Cookie request header from a signed-in music.youtube.com tab.", rect(inner.x, y, inner.w, 17.0), 11.5, 400, c.dim);
+    y += 24.0;
+    for step in [
+        "1. Open music.youtube.com in your browser and sign in.",
+        "2. Press F12, open the Network tab and reload the page.",
+        "3. Pick a request to youtubei and copy its Cookie request header.",
+        "4. Paste it here and click Apply. It stays on this PC only.",
+    ] {
+        ui.text(step, rect(inner.x, y, inner.w, 17.0), 11.0, 400, c.text.alpha(0.82));
+        y += 18.0;
+    }
+    y += 8.0;
+    ui.field(rect(inner.x, y, inner.w, 34.0), Field::YtCookie, "Paste cookie header here", Some(g::KEY), 12.0);
+    y += 40.0;
+    let by = card.bottom() - 18.0 - 34.0;
+    if let Some(YtAuth::Failed(err)) = &st.yt_auth {
+        ui.para(err, rect(inner.x, y, inner.w, (by - 6.0 - y).max(0.0)), 11.0, c.bad);
+    }
+    ui.button(rect(card.x + 22.0, by, 96.0, 34.0), None, "Cancel", Kind::Normal, Act::YtCookieClose);
+    ui.button(rect(card.right() - 22.0 - 108.0, by, 108.0, 34.0), Some(g::CHECK), "Apply", Kind::Primary, Act::YtCookieApply);
+}
+
+/// Account sheet shown in place of the panel body after clicking the signed-in avatar.
+fn yt_account_card(ui: &mut Ui, a: Rect, u: &crate::music::YtUser) {
+    let (st, c) = (ui.st, ui.c);
+    let card = rect(a.cx() - 180.0, a.cy() - 157.0, 360.0, 314.0);
+    ui.p.fill(card, 18.0, c.card);
+    let av = rect(card.cx() - 28.0, card.y + 22.0, 56.0, 56.0);
+    ui.p.fill(av, 28.0, c.accent.alpha(0.24));
+    ui.center(&u.initial(), av, 22.0, 700, c.accent);
+    ui.center(&u.name, rect(card.x + 16.0, card.y + 88.0, card.w - 32.0, 22.0), 16.0, 600, c.text);
+    match &st.yt_auth {
+        Some(YtAuth::Working(step)) => {
+            ui.center(step, rect(card.x + 16.0, card.y + 114.0, card.w - 32.0, 17.0), 12.0, 400, c.dim);
+            ui.button(rect(card.cx() - 70.0, card.bottom() - 52.0, 140.0, 34.0), None, "Cancel", Kind::Normal, Act::YtAuthCancel);
+            return;
+        }
+        Some(YtAuth::Failed(err)) => {
+            ui.para(err, rect(card.x + 20.0, card.y + 112.0, card.w - 40.0, 26.0), 11.0, c.bad);
+        }
+        None => {
+            ui.center("Signed in to YouTube Music", rect(card.x + 16.0, card.y + 114.0, card.w - 32.0, 17.0), 12.0, 400, c.dim);
+        }
+    }
+    let bx = card.x + 24.0;
+    let bw = card.w - 48.0;
+    ui.button(rect(bx, card.y + 146.0, bw, 34.0), None, "Replace cookie", Kind::Normal, Act::YtCookieOpen);
+    ui.button(rect(bx, card.y + 184.0, bw, 34.0), None, "Sign out", Kind::Normal, Act::YtSignOut);
+    ui.button(rect(bx, card.y + 222.0, bw, 34.0), None, "Open settings", Kind::Normal, Act::Open(What::Settings(Page::Bar)));
+    ui.button(rect(bx, card.bottom() - 52.0, bw, 34.0), None, "Close", Kind::Normal, Act::YtAccountClose);
 }
 
 /// Inline confirmation shown in place of the panel body before the background tools are ended.
@@ -364,15 +466,6 @@ fn smtc_now_playing(ui: &mut Ui, r: Rect) {
         ui.icon_button(vr, g::PREV, "Previous", Act::Media(Cmd::Prev));
         right = vr.x - 4.0;
     }
-    let lr = rect(right - 46.0, cy - 11.0, 46.0, 22.0);
-    ui.button(
-        lr,
-        None,
-        "Lyrics",
-        if st.yt_tab == MusicTab::Lyrics { Kind::Primary } else { Kind::Normal },
-        Act::YtTab(if st.yt_tab == MusicTab::Lyrics { MusicTab::Home } else { MusicTab::Lyrics }),
-    );
-    right = lr.x - 8.0;
 
     let text_r = rect(a.x, a.y, (right - a.x).max(20.0), a.h);
     let artist = if t.artist.is_empty() { "Unknown artist" } else { &t.artist };
@@ -393,6 +486,9 @@ fn smtc_now_playing(ui: &mut Ui, r: Rect) {
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
+    if st.yt_cookie_open || st.yt_close_ask || st.yt_service_stopped || st.yt_account_open {
+        return;
+    }
     match st.yt_tab {
         MusicTab::Home => {
             let data = home_data(st);
@@ -436,26 +532,30 @@ pub fn body(ui: &mut Ui) {
                 track_row(ui, r, t, false);
             }
         }
-        MusicTab::Lyrics => {
-            use crate::views::lyrics::{karaoke, Lines};
-            let (lines, now, dur) = if let Some(l) = &st.yt_lyrics {
-                (Lines::Yt(l), st.yt_now_ms() as f64 / 1000.0, st.yt_duration_ms as f64 / 1000.0)
-            } else if st.yt_track.is_none() && !st.lyrics.is_empty() {
-                let (now, dur) = st.track.as_ref().map_or((0.0, 0.0), |t| (t.now(), t.duration));
-                (Lines::Smtc(&st.lyrics), now, dur)
-            } else {
+        MusicTab::History => {
+            if st.yt_history.is_empty() {
                 return;
-            };
-            let cur = lines.index_at(now);
-            for i in 0..lines.len() {
-                let r = a.cut_top(LYRIC_ROW);
-                let Some(text) = lines.text(i) else { continue };
-                let inner = r.inset(6.0, 2.0);
-                if cur == Some(i) {
-                    karaoke(ui, text, inner, 14.0, 650, c.accent.alpha(0.35), c.accent, lines.progress(i, now, dur));
-                } else {
-                    ui.text(text, inner, 13.0, 400, c.text.alpha(0.78));
-                }
+            }
+            let head = a.cut_top(SECTION_H);
+            ui.text("Recently played", rect(head.x + 2.0, head.y, head.w - 70.0, head.h), 12.0, 600, c.dim);
+            ui.button(rect(head.right() - 62.0, head.y + 1.0, 62.0, 22.0), None, "Clear", Kind::Normal, Act::YtHistoryClear);
+            a.cut_top(8.0);
+            for h in &st.yt_history {
+                let r = a.cut_top(ROW);
+                history_row(ui, r, h);
+            }
+        }
+        MusicTab::Playlist => {
+            let Some(list) = &st.yt_playlists else { return };
+            if list.is_empty() || st.yt_user.is_none() {
+                return;
+            }
+            let head = a.cut_top(SECTION_H);
+            ui.text("Your playlists", rect(head.x + 2.0, head.y, head.w, head.h), 12.0, 600, c.dim);
+            a.cut_top(8.0);
+            for p in list {
+                let r = a.cut_top(ROW);
+                playlist_row(ui, r, p);
             }
         }
     }
@@ -545,6 +645,64 @@ fn track_row(ui: &mut Ui, r: Rect, t: &Track, is_search: bool) {
     let artist = if t.artists.is_empty() { "YouTube Music".to_string() } else { t.artists.join(", ") };
     ui.text(&t.name, rect(inner.x, inner.y + 4.0, inner.w, 20.0), 13.0, 600, title_col);
     ui.text(&artist, rect(inner.x, inner.y + 24.0, inner.w, 16.0), 11.5, 400, c.dim);
+}
+
+/// One song of the History tab: 38 px cover, title and artist, duration and add-to-queue `+`.
+fn history_row(ui: &mut Ui, r: Rect, h: &YtHistoryEntry) {
+    let (st, c) = (ui.st, ui.c);
+    let mut inner = r.inset(2.0, 3.0);
+    let active = st.yt_track.as_ref().is_some_and(|t| t.uri == h.uri);
+    let queued = st.yt_queue_uris.iter().any(|u| u == &h.uri) || st.yt_queue.iter().any(|t| t.uri == h.uri);
+    let qb = inner.cut_right(28.0);
+    let add_r = rect(qb.x, inner.cy() - 12.0, 24.0, 24.0);
+    if queued {
+        ui.p.fill(add_r, 12.0, c.accent.alpha(0.16));
+        ui.sign(g::CHECK, add_r, 12.0, c.accent);
+        ui.spot(add_r, "In queue", 12.0, Act::None);
+    } else {
+        ui.icon_button(add_r, g::ADD, "Add to queue", Act::YtQueue(h.uri.clone()));
+    }
+    if h.duration_ms > 0 {
+        let dur = fmt_ms(h.duration_ms);
+        let dw = ui.p.measure(&dur, 11.0, 400) + 4.0;
+        ui.right(&dur, inner.cut_right(dw), 11.0, 400, c.dim);
+    }
+    ui.spot(rect(r.x, r.y, inner.right() - r.x, r.h), &h.title, 8.0, Act::YtPlay(h.uri.clone(), Some(h.uri.clone())));
+    let thumb = inner.cut_left(38.0).center(38.0, 38.0);
+    if let Some(bmp) = h.image.as_deref().and_then(|u| st.icon(&format!("yt:{u}"))) {
+        ui.p.image(&bmp, thumb, 8.0, 1.0);
+    } else {
+        ui.p.fill(thumb, 8.0, c.track);
+        ui.sign(g::HEADPHONES, thumb.center(18.0, 18.0), 15.0, c.dim);
+    }
+    inner.cut_left(10.0);
+    let col = if active { c.accent } else { c.text };
+    let artist = if h.artist.is_empty() { "YouTube Music" } else { h.artist.as_str() };
+    ui.text(&h.title, rect(inner.x, inner.y + 3.0, inner.w, 19.0), 13.0, 600, col);
+    ui.text(artist, rect(inner.x, inner.y + 22.0, inner.w, 16.0), 11.5, 400, c.dim);
+}
+
+/// One playlist of the signed-in account's library: 38 px cover, name, owner and song count.
+fn playlist_row(ui: &mut Ui, r: Rect, p: &PlaylistInfo) {
+    let (st, c) = (ui.st, ui.c);
+    let mut inner = r.inset(6.0, 4.0);
+    ui.spot(rect(r.x, r.y, r.w, r.h), &p.name, 10.0, Act::YtPlay(p.uri.clone(), None));
+    let thumb = inner.cut_left(38.0).center(38.0, 38.0);
+    if let Some(bmp) = p.image_url.as_deref().and_then(|u| st.icon(&format!("yt:{u}"))) {
+        ui.p.image(&bmp, thumb, 8.0, 1.0);
+    } else {
+        ui.p.fill(thumb, 8.0, c.track);
+        ui.sign(g::HEADPHONES, thumb.center(18.0, 18.0), 15.0, c.dim);
+    }
+    inner.cut_left(10.0);
+    let sub = match (p.owner_name.trim().is_empty(), p.total) {
+        (false, Some(n)) => format!("{}  •  {} songs", p.owner_name, n),
+        (false, None) => p.owner_name.clone(),
+        (true, Some(n)) => format!("{n} songs"),
+        (true, None) => "Playlist".to_string(),
+    };
+    ui.text(&p.name, rect(inner.x, inner.y + 3.0, inner.w, 19.0), 13.0, 600, c.text);
+    ui.text(&sub, rect(inner.x, inner.y + 22.0, inner.w, 16.0), 11.5, 400, c.dim);
 }
 
 fn fmt_ms(ms: u32) -> String {

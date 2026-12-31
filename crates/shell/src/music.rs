@@ -5,7 +5,7 @@
 
 use crate::jobs::{self, Link, Msg};
 use lastwave_core::{
-    catalog::Track,
+    catalog::{PlaylistInfo, Track},
     home::Home,
     lyrics::{Lyrics, LyricsQuery},
     paths::Paths,
@@ -50,10 +50,8 @@ pub struct YtLibrary {
     pub artists: usize,
 }
 
-/// Messages of the background browser-cookie sign-in.
+/// Messages of the background cookie sign-in.
 pub enum YtAuthMsg {
-    /// Several Google accounts are signed in to the browser; pick one by index.
-    Choose { seq: u64, accounts: Vec<(String, String)>, pick: std::sync::mpsc::Sender<usize> },
     Done { seq: u64, result: Result<YtUser, String> },
 }
 
@@ -67,6 +65,7 @@ pub enum YtMsg {
     Home { result: Result<Home, String> },
     Account { result: Result<Option<YtUser>, String> },
     Library { result: Result<Option<YtLibrary>, String> },
+    Playlists { result: Result<Option<Vec<PlaylistInfo>>, String> },
     Auth(YtAuthMsg),
     SignedOut(Result<(), String>),
     Error(String),
@@ -330,14 +329,27 @@ impl YtEngine {
             link.send(Msg::Yt(YtMsg::Library { result }));
         });
     }
+
+    /// Library playlists of the signed-in account; `None` when signed out.
+    pub fn fetch_playlists(&self) {
+        let client = self.client.clone();
+        let link = self.link.clone();
+        self.rt.spawn(async move {
+            let result = if !client.signed_in() {
+                Ok(None)
+            } else {
+                client.library_playlists().await.map(Some).map_err(|e| format!("{e}"))
+            };
+            link.send(Msg::Yt(YtMsg::Playlists { result }));
+        });
+    }
 }
 
-/// Reads the YouTube login cookie a browser on this PC already has (the default browser first,
-/// then the others), asks YouTube which accounts it belongs to, lets the user pick when the
-/// browser has several signed in, checks the chosen one and saves it in place of the old
-/// sign-in. Nothing is opened: when no browser has a YouTube sign-in the error says so.
-/// `seq` lets the interface ignore answers of an old attempt, `cancel` stops the work.
-pub fn sign_in_from_browser(link: Link, browser_name: Option<String>, seq: u64, cancel: Arc<AtomicBool>) {
+/// Checks a pasted `Cookie` header with YouTube Music and, once it works, keeps it in place of
+/// the old sign-in. The header is only sent to YouTube Music; the saved cookie stays on this PC
+/// encrypted for the Windows account. `seq` lets the interface ignore answers of an old attempt,
+/// `cancel` stops the work.
+pub fn sign_in_with_cookie(link: Link, header: String, seq: u64, cancel: Arc<AtomicBool>) {
     os::util::thread("yt-signin", move || {
         let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(rt) => rt,
@@ -350,96 +362,47 @@ pub fn sign_in_from_browser(link: Link, browser_name: Option<String>, seq: u64, 
             let done = |result: Result<YtUser, String>| {
                 link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Done { seq, result })));
             };
-            if jobs::locate_ytdlp().is_none() {
-                return done(Err("yt-dlp isn't installed on this PC. Install it from Required tools below, then try again.".into()));
+            if cancel.load(Ordering::Relaxed) {
+                return;
             }
             let paths = match Paths::resolve() {
                 Ok(p) => p,
                 Err(e) => return done(Err(format!("Couldn't find the data folder: {e}"))),
             };
-            let default = browser_name
-                .and_then(|name| lastwave_ytmusic::auth::browsers().into_iter().find(|b| b.name == name))
-                .or_else(lastwave_ytmusic::auth::default_browser);
-            // Use the YouTube login cookie a browser already has; no browser or page is opened.
-            let mut list = lastwave_ytmusic::auth::browsers();
-            if let Some(first) = default {
-                list.retain(|b| b.name != first.name);
-                list.insert(0, first);
-            }
-            if list.is_empty() {
-                return done(Err("No supported browser profile was found on this PC.".into()));
-            }
-            let mut last = String::new();
-            let mut found = None;
-            for browser in list.iter_mut() {
-                if cancel.load(Ordering::Relaxed) {
-                    return;
+            let signin = match lastwave_ytmusic::auth::from_cookie_header(&header) {
+                Ok(s) => s,
+                Err(e) => {
+                    let text = e.to_string();
+                    let why = if text.contains("No cookies found") {
+                        "Nothing was pasted. Copy the whole Cookie request header from a signed-in music.youtube.com request.".to_string()
+                    } else {
+                        text
+                    };
+                    return done(Err(why));
                 }
-                match lastwave_ytmusic::auth::from_browser(&paths, browser).await {
-                    Ok(Some(signin)) => {
-                        found = Some((signin, browser.name.clone()));
-                        break;
-                    }
-                    Ok(None) => last = format!("{} isn't signed in to YouTube.", browser.name),
-                    Err(e) => last = format!("{e}"),
-                }
-            }
-            let Some((signin, name)) = found else {
-                let why = if last.is_empty() { String::new() } else { format!(" {last}") };
-                return done(Err(format!(
-                    "No YouTube sign-in cookie was found.{why} Sign in at music.youtube.com in your browser, then click Sign in again."
-                )));
             };
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
-            let accounts = match signin.accounts().await {
-                Ok(a) if !a.is_empty() => a,
-                Ok(_) => return done(Err(format!("YouTube didn't list a Google account for {name}."))),
-                Err(e) => return done(Err(format!("YouTube didn't accept {name}'s cookies: {e}"))),
-            };
-            let chosen = if accounts.len() == 1 {
-                0
-            } else {
-                let (tx, rx) = std::sync::mpsc::channel::<usize>();
-                let labels: Vec<(String, String)> = accounts
-                    .iter()
-                    .map(|a| (a.name.clone(), a.email.clone().or_else(|| a.handle.clone()).unwrap_or_default()))
-                    .collect();
-                link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Choose { seq, accounts: labels, pick: tx })));
-                match rx.recv_timeout(std::time::Duration::from_secs(180)) {
-                    Ok(i) if i < accounts.len() => i,
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return done(Err("Timed out choosing a Google account.".into())),
-                    // Canceled: leave the old sign-in alone.
-                    _ => return,
-                }
-            };
-            if accounts.len() > 1 {
-                signin.choose(&accounts[chosen]);
-            }
-            let account = accounts[chosen].clone();
             match signin.check().await {
                 Ok(u) => {
-                    // Canceled while YouTube was checking the account: don't replace the saved
+                    // Canceled while YouTube was checking the cookie: don't replace the saved
                     // sign-in behind the user's back.
                     if cancel.load(Ordering::Relaxed) {
                         return;
                     }
-                    let user = YtUser {
-                        name: if account.name.trim().is_empty() { u.name } else { account.name.clone() },
-                        email: account.email.clone(),
-                        handle: account.handle.clone(),
-                    };
+                    let user = YtUser { name: u.name, email: None, handle: None };
                     match signin.save(&paths) {
                         Ok(()) => done(Ok(user)),
                         Err(e) => done(Err(format!("Couldn't save the sign-in: {e}"))),
                     }
                 }
-                Err(e) => done(Err(format!("YouTube didn't accept that account: {e}"))),
+                Err(e) => done(Err(format!("YouTube didn't accept that cookie: {e}"))),
             }
         });
     });
 }
+
 
 /// Removes temporary browser cookie exports that an earlier run left behind (for example after a
 /// crash or a forced exit), so no browser cookie dump stays on disk. Only files older than three
