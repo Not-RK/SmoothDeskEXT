@@ -346,7 +346,7 @@ impl Overlay {
             s.redo(&cx, &self.style)?;
         }
         if let Some(b) = &self.band {
-            b.style(&self.style, &st.pal, motion.fade())?;
+            b.style(&self.style, &st.pal, Duration::from_millis(200))?;
         }
         self.target = None;
         Ok(())
@@ -569,7 +569,7 @@ impl Overlay {
         let whole = self.whole(st);
         if whole && self.band.is_none() {
             let b = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
-            b.style(&self.style, &st.pal, motion.fade())?;
+            b.style(&self.style, &st.pal, Duration::from_millis(200))?;
             b.flat()?;
             self.bars.Children()?.InsertAtBottom(&b.root)?;
             self.band = Some(b);
