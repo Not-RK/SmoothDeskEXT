@@ -484,6 +484,24 @@ impl App {
                 }
                 self.dirty |= topic::VIEW;
             }
+            Act::VizReload => {
+                let dir = util::data_dir().join("visualizers");
+                smooth_core::visualizer::ensure_example(&dir);
+                self.st.custom_vizs = smooth_core::visualizer::list(&dir);
+                self.st.viz_version = self.st.viz_version.wrapping_add(1);
+                self.dirty |= topic::VIEW | topic::MEDIA;
+            }
+            Act::VizOpenFolder => {
+                let dir = util::data_dir().join("visualizers");
+                smooth_core::visualizer::ensure_example(&dir);
+                self.st.custom_vizs = smooth_core::visualizer::list(&dir);
+                self.st.viz_version = self.st.viz_version.wrapping_add(1);
+                self.dirty |= topic::VIEW | topic::MEDIA;
+                let path = dir.to_string_lossy().into_owned();
+                util::thread("open", move || {
+                    util::open(&path);
+                });
+            }
             Act::AboutTip(i) => {
                 self.st.about_tip = if self.st.about_tip == Some(i) { None } else { Some(i) };
                 self.dirty |= topic::VIEW;

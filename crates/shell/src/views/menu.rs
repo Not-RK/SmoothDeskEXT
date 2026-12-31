@@ -127,6 +127,44 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::VizStyle => {
+            use smooth_core::config::VisualizerStyle;
+            let now = st.cfg.bar.visualizer_style;
+            let line = |label: &str, style: VisualizerStyle| {
+                let act = Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.bar.visualizer_style = style));
+                i(if now == style { g::CHECK } else { NONE }, label, act)
+            };
+            vec![
+                line("Glow", VisualizerStyle::Glow),
+                line("Bars", VisualizerStyle::Bars),
+                line("Wave", VisualizerStyle::Wave),
+                line("Border", VisualizerStyle::Border),
+                line("Rings", VisualizerStyle::Rings),
+                line("Mirror", VisualizerStyle::Mirror),
+                line("Dots", VisualizerStyle::Dots),
+                line("Spark", VisualizerStyle::Spark),
+                line("Custom", VisualizerStyle::Custom),
+            ]
+        }
+        Menu::VizCustom => {
+            let active = st.active_custom_viz().map(|(id, _)| id.as_str());
+            let mut v: Vec<Option<Item>> = st
+                .custom_vizs
+                .iter()
+                .map(|(id, viz)| {
+                    let chosen = id.clone();
+                    let act = Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.bar.visualizer_custom = chosen.clone()));
+                    i(if active == Some(id.as_str()) { g::CHECK } else { NONE }, &viz.name, act)
+                })
+                .collect();
+            if v.is_empty() {
+                v.push(Some(Item { glyph: NONE, label: "No custom themes found".into(), act: Act::None, bad: false }));
+            }
+            v.push(None);
+            v.push(i(g::FOLDER, "Open folder", Act::VizOpenFolder));
+            v.push(i(g::RESTART, "Reload", Act::VizReload));
+            v
+        }
         Menu::Start => vec![
             i(g::APPS, "Installed apps", Act::Url("ms-settings:appsfeatures".into())),
             i(g::DEVICES, "Mobility Center", Act::Run("mblctr.exe".into(), false)),

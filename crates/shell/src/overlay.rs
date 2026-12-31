@@ -174,7 +174,8 @@ pub struct Overlay {
     strip_at: Option<Instant>,
     pub bar: Vec<(Island, Surface)>,
     /// Music-reactive visualizer drawn around the taskbar pills while playing.
-    viz: Option<(u8, Vec<(Rect, f32)>, BarViz)>,
+    /// Key: `(mode, custom id, viz_version, pill bounds, visual)`.
+    viz: Option<(u8, String, u64, Vec<(Rect, f32)>, BarViz)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
     pop: Option<Surface>,
@@ -544,11 +545,19 @@ impl Overlay {
         // Update taskbar audio visualizer (only shown when enabled and music is actively playing).
         let viz_on = st.cfg.bar.visualizer && st.music_playing() && !self.kept_off && self.side.shows(Island::Apps);
         if viz_on {
-            let mode = match st.cfg.bar.visualizer_style {
-                VisualizerStyle::Glow => 0,
-                VisualizerStyle::Bars => 1,
-                VisualizerStyle::Wave => 2,
-                VisualizerStyle::Border => 3,
+            let (mode, custom_id, custom_viz): (u8, String, Option<&smooth_core::visualizer::CustomViz>) = match st.cfg.bar.visualizer_style {
+                VisualizerStyle::Glow => (0, String::new(), None),
+                VisualizerStyle::Bars => (1, String::new(), None),
+                VisualizerStyle::Wave => (2, String::new(), None),
+                VisualizerStyle::Border => (3, String::new(), None),
+                VisualizerStyle::Rings => (4, String::new(), None),
+                VisualizerStyle::Mirror => (5, String::new(), None),
+                VisualizerStyle::Dots => (6, String::new(), None),
+                VisualizerStyle::Spark => (7, String::new(), None),
+                VisualizerStyle::Custom => match st.active_custom_viz() {
+                    Some((id, viz)) => (viz.base.mode(), id.clone(), Some(viz)),
+                    None => (1, String::new(), None),
+                },
             };
             let pills: Vec<(Rect, f32)> = self
                 .bar
@@ -558,29 +567,34 @@ impl Overlay {
                 .collect();
             let col = views::bar::music_color(st);
             let rebuild = match &self.viz {
-                Some((m, old_pills, _)) => *m != mode || *old_pills != pills,
+                Some((m, id, ver, old_pills, _)) => *m != mode || id != &custom_id || *ver != st.viz_version || *old_pills != pills,
                 None => true,
             };
             if rebuild {
-                if let Some((_, _, prev)) = self.viz.take() {
+                if let Some((_, _, _, _, prev)) = self.viz.take() {
                     let _ = self.bars.Children().and_then(|c| c.Remove(&prev.visual));
                 }
                 if !pills.is_empty() {
                     let bottom = st.cfg.bar.edge == Edge::Bottom;
-                    if let Ok(v) = BarViz::new(&self.gfx, size, mode, &pills, col, self.scale, bottom) {
-                        if matches!(mode, 0 | 3) {
+                    let made = match custom_viz {
+                        Some(cfg) => BarViz::custom(&self.gfx, size, cfg, &pills, col, self.scale, bottom),
+                        None => BarViz::new(&self.gfx, size, mode, &pills, col, self.scale, bottom),
+                    };
+                    if let Ok(v) = made {
+                        let behind = custom_viz.map_or(matches!(mode, 0 | 3 | 4), |c| c.behind);
+                        if behind {
                             let _ = self.bars.Children().and_then(|c| c.InsertAtBottom(&v.visual));
                         } else {
                             let _ = self.bars.Children().and_then(|c| c.InsertAtTop(&v.visual));
                         }
                         let _ = v.set(&st.levels, Duration::from_millis(60));
-                        self.viz = Some((mode, pills, v));
+                        self.viz = Some((mode, custom_id, st.viz_version, pills, v));
                     }
                 }
-            } else if let Some((_, _, v)) = &self.viz {
+            } else if let Some((_, _, _, _, v)) = &self.viz {
                 let _ = v.color(&self.gfx, col);
             }
-        } else if let Some((_, _, prev)) = self.viz.take() {
+        } else if let Some((_, _, _, _, prev)) = self.viz.take() {
             let _ = self.bars.Children().and_then(|c| c.Remove(&prev.visual));
         }
 
@@ -996,7 +1010,7 @@ impl Overlay {
         for (_, s) in &self.bar {
             s.page.levels(v, time);
         }
-        if let Some((_, _, viz)) = &self.viz {
+        if let Some((_, _, _, _, viz)) = &self.viz {
             let _ = viz.set(v, time);
         }
     }

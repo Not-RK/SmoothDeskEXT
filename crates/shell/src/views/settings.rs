@@ -540,7 +540,24 @@ fn rows(l: &mut List, p: Page) {
                 }
                 l.toggle("Music visualizer", "Shows around the taskbar only while music is playing", cfg.bar.visualizer, |c| c.bar.visualizer ^= true);
                 if cfg.bar.visualizer {
-                    l.pick("Visualizer style", "Pick how the bar reacts to live audio", picks!(cfg.bar.visualizer_style, bar.visualizer_style; "Glow" => VisualizerStyle::Glow, "Bars" => VisualizerStyle::Bars, "Wave" => VisualizerStyle::Wave, "Border" => VisualizerStyle::Border));
+                    let style = match cfg.bar.visualizer_style {
+                        VisualizerStyle::Glow => "Glow",
+                        VisualizerStyle::Bars => "Bars",
+                        VisualizerStyle::Wave => "Wave",
+                        VisualizerStyle::Border => "Border",
+                        VisualizerStyle::Rings => "Rings",
+                        VisualizerStyle::Mirror => "Mirror",
+                        VisualizerStyle::Dots => "Dots",
+                        VisualizerStyle::Spark => "Spark",
+                        VisualizerStyle::Custom => "Custom",
+                    };
+                    l.select("Visualizer style", "Pick how the bar reacts to live audio", style, Menu::VizStyle);
+                    if cfg.bar.visualizer_style == VisualizerStyle::Custom {
+                        let theme = st.active_custom_viz().map_or("No custom themes found", |(_, viz)| viz.name.as_str());
+                        l.select("Custom theme", "Pick a JSON theme from the visualizers folder", theme, Menu::VizCustom);
+                        l.button("Custom visualizer folder", "Place <name>.json themes in %LOCALAPPDATA%\\SmoothDeskEXT\\visualizers, then click Reload", "Open folder", Act::VizOpenFolder);
+                        l.button("Custom visualizers", "Re-read all .json themes from the visualizers folder", "Reload", Act::VizReload);
+                    }
                 }
                 let status_sub = match st.music_deps {
                     Some((true, true)) => "yt-dlp: Installed  •  mpv: Installed (Ready)".to_string(),
