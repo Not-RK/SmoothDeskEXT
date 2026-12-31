@@ -1,5 +1,29 @@
 # Changes
 
+## 1.2.0
+
+### New
+
+- **4×4 Start Drag-and-Drop Folders:** Drag pinned apps onto one another in Start to create folders, click to rename, drag out to ungroup, and manage via right-click menu.
+- **Expanded 46-Page Windows 11 Settings Search:** Search Windows 11 settings (Touchpad, Ethernet, VPN, Proxy, Game Mode, Privacy, Recovery, etc.) directly in `Alt+Space` / Start.
+- **Precision Touchpad Gestures:** Native 3-finger and 4-finger touchpad swipes and taps with Windows gesture gating (`Settings -> General`).
+- **Vertical / Upright Bar:** Place the bar along the Left or Right screen edge (`Settings -> Bar -> Place on the screen`) with upright clock and floating panels.
+- **Mac-Style Quick Look:** Tap `Space` in Files to preview a file (stays open on tap, closes on long press/release).
+- **Battery Icon Styles & Custom Clock:** Choose Classic, Ring, or Pill battery icons (`Settings -> Bar`), plus custom clock patterns with seconds preview (`Settings -> General`).
+- **Full-Width Glass Bar Strip:** Optional continuous glass strip behind the bar (`Off` / `When a window fills the screen` / `Always`).
+- **Settings Search, Bluetooth Quick Connect & Colored Battery %:** Search inside Settings, left/right-click Bluetooth quick connect, and color-coded battery percentage.
+- **Lock Islands, Same Height & Round Corners Slider:** Lock island positions, equalize island heights, and adjust corner roundness (`0%`–`100%`).
+- **Discord / Electron Notification Deep-Link & Windows Account DP:** Click Discord/Electron notifications to jump directly to the chat, and display your Windows account picture in Start.
+- **1.5s Instant Notification Polling:** Fast `wpndatabase.db` change detection without waiting for Windows.
+- **Settings → About "What's new":** Interactive guide cards with 1-click jump buttons to explore new features.
+
+### Better & Fixed
+
+- Fixed `Grab::Start` drag routing in `input.rs` so Start 4×4 drag-and-drop folders work smoothly.
+- Fixed switching off startup with Windows after Permanent mode.
+- Added typed-letter fade-in animation and rounded glass corner shadows.
+- Explorer speedups and crash-safe screenshot handling.
+
 ## 1.1.2
 
 ### New

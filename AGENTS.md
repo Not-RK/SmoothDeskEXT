@@ -32,8 +32,8 @@
 ### Live State (both agents update after each task)
 - **Last updated:** 2026-12-31 (IST)
 - **Last agent:** Antigravity
-- **Latest release:** `v1.1.2` (on `main`; `v1.2.0` pending user confirmation)
-- **Current task/branch:** `main` — Batch 1 + Batch 2 upstream sync merged (`ci.yml` green)
+- **Latest release:** `v1.2.0` (on `main`)
+- **Current task/branch:** `main` — `v1.2.0` release (Batch 1–3 + Start 4×4 drag fix + About What's new)
 - **Done on `main`:**
   - `v1.1.0`, `v1.1.1`, `v1.1.2` released; `README.md` updated (`12943ec`).
   - **Batch 1 (`0b57762`):** Settings Search, Bluetooth Quick Connect + colored battery %, Lock Islands + Same Height, Round Corners Slider, Explorer Speedups & Crash-Safe Screenshots.

@@ -122,7 +122,7 @@ impl App {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
             self.hover = None;
         }
-        if matches!(self.grab, Grab::Window | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
+        if matches!(self.grab, Grab::Window) {
             return self.haul();
         }
         self.at_the_edge(n);
