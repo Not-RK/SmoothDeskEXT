@@ -4,6 +4,7 @@
 @long_date = {weekday}, {day} {month}
 @month_year = {month}, {year}
 @months = tháng 1|tháng 2|tháng 3|tháng 4|tháng 5|tháng 6|tháng 7|tháng 8|tháng 9|tháng 10|tháng 11|tháng 12
+@months_short = Th1|Th2|Th3|Th4|Th5|Th6|Th7|Th8|Th9|Th10|Th11|Th12
 @months_nominative = Tháng 1|Tháng 2|Tháng 3|Tháng 4|Tháng 5|Tháng 6|Tháng 7|Tháng 8|Tháng 9|Tháng 10|Tháng 11|Tháng 12
 @days = Thứ Hai|Thứ Ba|Thứ Tư|Thứ Năm|Thứ Sáu|Thứ Bảy|Chủ Nhật
 @days_short = T2|T3|T4|T5|T6|T7|CN
@@ -260,6 +261,9 @@ Normal = Bình thường
 Large = Lớn
 Larger = Rất lớn
 Clock = Đồng hồ
+Show seconds = Hiện giây
+Custom format = Định dạng tùy chỉnh
+Leave blank to use the clock settings above. = Để trống để dùng cài đặt đồng hồ ở trên.
 Week starts on Monday = Tuần bắt đầu vào thứ Hai
 Start with Windows = Khởi động cùng Windows
 Replace the taskbar = Thay thế thanh tác vụ

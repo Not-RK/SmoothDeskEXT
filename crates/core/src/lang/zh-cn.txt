@@ -5,6 +5,7 @@
 @long_date = {month}{day}日 {weekday}
 @month_year = {year}年{month}
 @months = 1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月
+@months_short = 1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月
 @months_nominative = 1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月
 @days = 星期一|星期二|星期三|星期四|星期五|星期六|星期日
 @days_short = 周一|周二|周三|周四|周五|周六|周日
@@ -259,6 +260,9 @@ Normal = 标准
 Large = 大
 Larger = 特大
 Clock = 时钟
+Show seconds = 显示秒数
+Custom format = 自定义格式
+Leave blank to use the clock settings above. = 留空以使用上方的时钟设置。
 Week starts on Monday = 每周从星期一开始
 Start with Windows = 登录 Windows 时启动
 Replace the taskbar = 替换任务栏

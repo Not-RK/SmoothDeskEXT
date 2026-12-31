@@ -4,6 +4,7 @@
 @long_date = {month}{day}日 {weekday}
 @month_year = {year}年{month}
 @months = 1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月
+@months_short = 1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月
 @months_nominative = 1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月
 @days = 月曜日|火曜日|水曜日|木曜日|金曜日|土曜日|日曜日
 @days_short = 月|火|水|木|金|土|日
@@ -259,6 +260,9 @@ Normal = 標準
 Large = 大
 Larger = 特大
 Clock = 時計
+Show seconds = 秒を表示
+Custom format = カスタム書式
+Leave blank to use the clock settings above. = 空欄の場合は上の時計設定を使用します。
 Week starts on Monday = 週の始まりを月曜日にする
 Start with Windows = Windowsと同時に起動
 Replace the taskbar = タスク バーを置き換える

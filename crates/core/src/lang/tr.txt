@@ -4,6 +4,7 @@
 @percent = %{}
 @long_date = {day} {month} {weekday}
 @months = Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık
+@months_short = Oca|Şub|Mar|Nis|May|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara
 @months_nominative = Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık
 @days = Pazartesi|Salı|Çarşamba|Perşembe|Cuma|Cumartesi|Pazar
 @days_short = Pzt|Sal|Çar|Per|Cum|Cmt|Paz
@@ -259,6 +260,9 @@ Normal = Normal
 Large = Büyük
 Larger = Daha büyük
 Clock = Saat
+Show seconds = Saniyeleri göster
+Custom format = Özel biçim
+Leave blank to use the clock settings above. = Yukarıdaki saat ayarları için boş bırakın.
 Week starts on Monday = Hafta pazartesi başlasın
 Start with Windows = Windows ile başlat
 Replace the taskbar = Görev çubuğunun yerini al

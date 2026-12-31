@@ -4,6 +4,7 @@
 @long_date = {month} {day}일 {weekday}
 @month_year = {year}년 {month}
 @months = 1월|2월|3월|4월|5월|6월|7월|8월|9월|10월|11월|12월
+@months_short = 1월|2월|3월|4월|5월|6월|7월|8월|9월|10월|11월|12월
 @months_nominative = 1월|2월|3월|4월|5월|6월|7월|8월|9월|10월|11월|12월
 @days = 월요일|화요일|수요일|목요일|금요일|토요일|일요일
 @days_short = 월|화|수|목|금|토|일
@@ -258,6 +259,9 @@ Normal = 보통
 Large = 크게
 Larger = 더 크게
 Clock = 시계
+Show seconds = 초 표시
+Custom format = 사용자 지정 형식
+Leave blank to use the clock settings above. = 비워 두면 위의 시계 설정을 사용합니다.
 Week starts on Monday = 월요일부터 한 주 시작
 Start with Windows = Windows 시작 시 실행
 Replace the taskbar = 작업 표시줄 대체

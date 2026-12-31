@@ -4,6 +4,7 @@
 @long_date = {weekday}, {day} de {month}
 @month_year = {month} de {year}
 @months = janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro
+@months_short = jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez
 @months_nominative = Janeiro|Fevereiro|Março|Abril|Maio|Junho|Julho|Agosto|Setembro|Outubro|Novembro|Dezembro
 @days = segunda-feira|terça-feira|quarta-feira|quinta-feira|sexta-feira|sábado|domingo
 @days_short = seg.|ter.|qua.|qui.|sex.|sáb.|dom.
@@ -260,6 +261,9 @@ Normal = Normal
 Large = Grande
 Larger = Maior
 Clock = Relógio
+Show seconds = Mostrar segundos
+Custom format = Formato personalizado
+Leave blank to use the clock settings above. = Deixe em branco para usar o relógio acima.
 Week starts on Monday = A semana começa na segunda-feira
 Start with Windows = Iniciar com o Windows
 Replace the taskbar = Substituir a barra de tarefas
