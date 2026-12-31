@@ -194,6 +194,8 @@ pub struct Ui<'a, 'p> {
     pub c: Palette,
     pub out: Out,
     pub ctx: Ctx,
+    /// On the bar every highlight has the corners of the islands, even one that is as wide as it is high.
+    pub bar: bool,
 }
 
 /// What depends on the screen the view is on.
@@ -215,7 +217,7 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Ui { p, st, c: st.pal, out: Out::default(), ctx, bar: false }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
@@ -240,6 +242,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
+        let glow = if self.bar { glow.min(r.w.min(r.h) / 2.0) * smooth_compose::painter::corners() } else { smooth_compose::painter::rounded(r, glow) };
         self.out.spots.push(Spot {
             r,
             act,

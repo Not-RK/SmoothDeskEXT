@@ -65,7 +65,7 @@ impl GlassStyle {
     pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
         // Everything is measured in units times the scale of the screen, so it looks the same on every one.
         let nine = |reach: f32, corner: f32, strength: f32| -> Result<(CompositionBrush, f32, f32)> {
-            let (reach, corner) = ((reach * scale).round(), (corner * scale).round());
+            let (reach, corner) = ((reach * scale).round(), (corner * crate::painter::corners() * scale).round());
             let inset = reach + corner;
             let n = (inset * 2.0) as u32 + 2;
             let px = shadow_pixels(n, reach, corner, strength);
@@ -559,7 +559,9 @@ impl Glass {
         if cast == Cast::Panel {
             // Made for the corners of a panel, and as much smaller as those of the glass are right now. With a size of its
             // own for each, one of the two would stick out under the other while an island opens or closes.
-            let s = format!("(1 + (Min(g.r, Min(g.w, g.h) / 2) - {}) * {})", full_corner(*inset - reach), 0.875 / (*inset - reach));
+            // Square ones have nothing to follow.
+            let corner = *inset - reach;
+            let s = format!("(1 + (Min(g.r, Min(g.w, g.h) / 2) - {}) * {})", full_corner(corner), if corner < 2.0 { 0.0 } else { 0.875 / corner });
             for side in [h!("LeftInsetScale"), h!("TopInsetScale"), h!("RightInsetScale"), h!("BottomInsetScale")] {
                 shadow.StartAnimation(side, &expr(&HSTRING::from(&s))?)?;
             }
@@ -610,7 +612,7 @@ impl Glass {
     pub fn move_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
         let now = Instant::now();
         let target = self.numbers(s);
-        let radius = s.radius.round().clamp(8., 256.) as u32;
+        let radius = s.radius.round().clamp(1., 256.) as u32;
         if self.native.get() && self.mask_radius.get() != radius {
             self.update_mask(radius);
         }
@@ -680,7 +682,7 @@ impl Glass {
     pub fn native_underlay(&self, on: bool) {
         if self.native.replace(on) == on { return; }
         if on {
-            self.update_mask(self.values.borrow()[4].target().round().clamp(8., 256.) as u32);
+            self.update_mask(self.values.borrow()[4].target().round().clamp(1., 256.) as u32);
         } else {
             let _ = self.restore_panel();
         }

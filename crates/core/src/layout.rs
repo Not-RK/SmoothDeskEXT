@@ -1,6 +1,72 @@
-//! Where the islands go: side by side, the whole row in the middle of the screen.
+//! Where the islands go: side by side, the whole row in the middle of the screen. On an upright bar a row is a column,
+//! and what is a width here is a height there.
 
+use crate::config::Edge;
 use crate::{rect, Rect};
+
+/// A place as the bar sees it: where along the bar it begins and how long it is, how far from the edge of the screen it
+/// begins and how deep it reaches into it. For a bar that lies those are a width and a height, for an upright one the
+/// other way round.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Seat {
+    pub at: f32,
+    pub len: f32,
+    pub off: f32,
+    pub deep: f32,
+}
+impl Seat {
+    pub fn end(self) -> f32 {
+        self.at + self.len
+    }
+    pub fn middle(self) -> f32 {
+        self.at + self.len / 2.0
+    }
+    /// How far from the edge it ends.
+    pub fn far(self) -> f32 {
+        self.off + self.deep
+    }
+}
+
+/// Everything about the bar is said along it and across it, and only here it is known which way that is.
+impl Edge {
+    pub fn upright(self) -> bool {
+        matches!(self, Edge::Left | Edge::Right)
+    }
+    /// Is the edge at the end of the way across, where the numbers are large?
+    fn last(self) -> bool {
+        matches!(self, Edge::Bottom | Edge::Right)
+    }
+    /// A point or a size as `(along, across)`, and such a pair as a point or a size again.
+    pub fn turn(self, (x, y): (f32, f32)) -> (f32, f32) {
+        if self.upright() {
+            (y, x)
+        } else {
+            (x, y)
+        }
+    }
+    /// So far away from the edge, into the screen.
+    pub fn inward(self, by: f32) -> (f32, f32) {
+        self.turn((0.0, if self.last() { -by } else { by }))
+    }
+    /// The same place, but it begins there along the bar.
+    pub fn slide(self, r: Rect, at: f32) -> Rect {
+        let (x, y) = self.turn((at, self.turn((r.x, r.y)).1));
+        rect(x, y, r.w, r.h)
+    }
+    /// The middle of the side towards the edge, as a part of a width and a height.
+    pub fn anchor(self) -> (f32, f32) {
+        self.turn((0.5, if self.last() { 1.0 } else { 0.0 }))
+    }
+    pub fn seat(self, screen: (f32, f32), r: Rect) -> Seat {
+        let ((at, y), (len, deep)) = (self.turn((r.x, r.y)), self.turn((r.w, r.h)));
+        Seat { at, len, off: if self.last() { self.turn(screen).1 - y - deep } else { y }, deep }
+    }
+    pub fn place(self, screen: (f32, f32), s: Seat) -> Rect {
+        let y = if self.last() { self.turn(screen).1 - s.off - s.deep } else { s.off };
+        let ((x, y), (w, h)) = (self.turn((s.at, y)), self.turn((s.len, s.deep)));
+        rect(x, y, w, h)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Item<K> {
@@ -144,6 +210,21 @@ mod tests {
         assert_eq!(land((800.0, 600.0), (-1919.0, 361.0), work), rect(-1920.0, 360.0, 800.0, 600.0));
         assert_eq!(land((800.0, 600.0), (-1.0, 1399.0), work), rect(-800.0, 800.0, 800.0, 600.0));
         assert_eq!(land((2560.0, 1400.0), (-5.0, 900.0), work), work);
+    }
+    #[test]
+    fn a_place_is_the_same_seen_from_every_edge() {
+        let screen = (1920.0, 1080.0);
+        for (edge, r, anchor, inward) in [
+            (Edge::Bottom, rect(100.0, 1026.0, 42.0, 46.0), (0.5, 1.0), (0.0, -3.0)),
+            (Edge::Top, rect(100.0, 8.0, 42.0, 46.0), (0.5, 0.0), (0.0, 3.0)),
+            (Edge::Left, rect(8.0, 100.0, 46.0, 42.0), (0.0, 0.5), (3.0, 0.0)),
+            (Edge::Right, rect(1866.0, 100.0, 46.0, 42.0), (1.0, 0.5), (-3.0, 0.0)),
+        ] {
+            let s = Seat { at: 100.0, len: 42.0, off: 8.0, deep: 46.0 };
+            assert_eq!((edge.seat(screen, r), edge.place(screen, s)), (s, r), "{edge:?}");
+            assert_eq!((edge.anchor(), edge.inward(3.0), s.far()), (anchor, inward, 54.0));
+            assert_eq!(edge.seat(screen, edge.slide(r, 300.0)).at, 300.0);
+        }
     }
     fn it(k: char, w: f32) -> Item<char> {
         Item { kind: k, w }

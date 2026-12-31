@@ -15,7 +15,10 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(
+    /// Where on the screen the bar is. At the left and the right it stands upright.
+    Edge { Bottom, Top, Left, Right }
+);
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -207,7 +210,7 @@ pub struct Bar {
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
-    /// Open panels beside the bar without moving its islands.
+    /// Open panels beside the bar without moving its islands. See `floats`.
     pub floating_panels: bool,
     /// The islands stay where they are: the pill does not move, and one that grows moves only those outside of it.
     pub locked: bool,
@@ -365,6 +368,13 @@ impl Default for Look {
             marquee: true,
             album_colour: true,
         }
+    }
+}
+impl Bar {
+    /// Whether panels open beside the bar and leave the islands where they are. Next to an upright one they always do: it
+    /// is too narrow to grow into one.
+    pub fn floats(&self) -> bool {
+        self.floating_panels || self.edge.upright()
     }
 }
 impl Default for Bar {
