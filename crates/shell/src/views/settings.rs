@@ -756,19 +756,19 @@ fn rows(l: &mut List, p: Page) {
             if !st.permanent.fixed() {
                 l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
             }
-            l.section("What's new");
-            let tips: [(&str, &str, &str, &str, Act); 4] = [
+            l.section("What's new in 1.2.0");
+            let tips: [(&str, &str, &str, &str, Act); 7] = [
                 (
                     "Start menu folders (4×4)",
-                    "Group pinned apps into folders by dragging · Start menu",
+                    "Drag pinned apps together into folders · Start menu",
                     "Open Start and drag one pinned app onto another to make a folder. Click to rename or drag out.",
                     "Open Start",
                     Act::Open(What::Start),
                 ),
                 (
-                    "Battery styles & custom clock",
-                    "Classic / Ring / Pill battery + clock format preview · Bar & General",
-                    "Set Battery style in Settings → Bar, or try patterns like HH:mm:ss in Settings → General.",
+                    "Battery styles, custom clock & glass strip",
+                    "Classic/Ring/Pill battery, clock preview & full-width glass · Bar & General",
+                    "Set Battery style and Glass strip in Settings → Bar, or try clock patterns like HH:mm:ss in General.",
                     "Open Bar",
                     Act::Open(What::Settings(Page::Bar)),
                 ),
@@ -785,6 +785,27 @@ fn rows(l: &mut List, p: Page) {
                     "Press Alt+Space and type any setting (e.g. Touchpad, VPN). In Files, tap Space to preview.",
                     "Try Search",
                     Act::Open(What::Find),
+                ),
+                (
+                    "Lock islands, same height & round corners",
+                    "Pin island positions, equalize height & adjust corner radius · Bar & Appearance",
+                    "Lock islands & enable Same height in Settings → Bar, or slide Round corners in Settings → Appearance.",
+                    "Open Appearance",
+                    Act::Open(What::Settings(Page::Look)),
+                ),
+                (
+                    "Bluetooth quick connect & colored battery %",
+                    "1-click Bluetooth connect/disconnect + green/yellow/red battery · Quick settings",
+                    "Open Quick settings → Bluetooth to click/right-click devices, or right-click Status icons for Win11 menus.",
+                    "Open Quick",
+                    Act::Open(What::Quick(Quick::Main)),
+                ),
+                (
+                    "Instant notifications, Discord jump & music hub",
+                    "1.5s notification polling, Discord deep-link & universal Music bar · Bar & Notifications",
+                    "Click Discord/Electron notifications to jump to chat, or enable Music island under Settings → Bar → Music.",
+                    "Open Notifications",
+                    Act::Open(What::Settings(Page::Notifications)),
                 ),
             ];
             for (idx, (title, sub, how, jump, act)) in tips.into_iter().enumerate() {
