@@ -875,7 +875,7 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
-            Field::Search | Field::Filter | Field::Clips | Field::Wallhaven => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Wallhaven | Field::Find => {}
             Field::Music => self.yt_search(text),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
