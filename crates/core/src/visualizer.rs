@@ -341,7 +341,7 @@ mod tests {
         std::fs::write(dir.join("empty.json"), "").unwrap();
         std::fs::write(dir.join("broken.json"), "{ \"name\": ").unwrap();
         std::fs::write(dir.join("bad-expr.json"), r#"{"name":"Bad","layers":[{"x":"b0 + nope"}]}"#).unwrap();
-        std::fs::write(dir.join("bad-color.json"), r#"{"name":"Bad","color":"#zzzzzz"}"#).unwrap();
+        std::fs::write(dir.join("bad-color.json"), r##"{"name":"Bad","color":"#zzzzzz"}"##).unwrap();
         let (themes, issues) = scan(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(themes.len(), 1);
