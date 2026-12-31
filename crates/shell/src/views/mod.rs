@@ -216,7 +216,6 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 pub fn shadow(w: &What, ctx: Ctx) -> (Cast, f32) {
     match w {
         What::Find => (Cast::Find, find::zoom(ctx)),
-        What::Island(_) => (Cast::Bar, 1.0),
         What::Menu(_) | What::Carried(_) => (Cast::Menu, 1.0),
         What::Tip(_) => (Cast::Tip, 1.0),
         _ => (Cast::Panel, 1.0),
