@@ -160,6 +160,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if v.is_empty() {
                 v.push(Some(Item { glyph: NONE, label: "No custom themes found".into(), act: Act::None, bad: false }));
             }
+            if !st.custom_viz_errors.is_empty() {
+                v.push(Some(Item { glyph: g::INFO, label: format!("{} invalid theme(s) skipped - see Settings", st.custom_viz_errors.len()), act: Act::None, bad: true }));
+            }
             v.push(None);
             v.push(i(g::FOLDER, "Open folder", Act::VizOpenFolder));
             v.push(i(g::RESTART, "Reload", Act::VizReload));

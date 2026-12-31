@@ -155,21 +155,30 @@ pub const EXAMPLE_JSON: &str = r#"{
 }
 "#;
 
-/// List all valid `*.json` custom visualizer files in `dir`, sorted by display name.
-pub fn list(dir: &Path) -> Vec<(String, CustomViz)> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
+/// Scan `dir` for `*.json` custom visualizer files.
+/// Returns the valid themes sorted by display name and the skipped files with the reason.
+pub fn scan(dir: &Path) -> (Vec<(String, CustomViz)>, Vec<(String, String)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return (vec![], vec![]) };
     let mut out = vec![];
+    let mut issues = vec![];
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json")) {
             let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue };
-            if let Some(viz) = load_file(&path, stem) {
-                out.push((stem.to_string(), viz));
+            match load_file(&path, stem) {
+                Ok(viz) => out.push((stem.to_string(), viz)),
+                Err(reason) => issues.push((path.file_name().and_then(|s| s.to_str()).unwrap_or(stem).to_string(), reason)),
             }
         }
     }
     out.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()));
-    out
+    issues.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    (out, issues)
+}
+
+/// List all valid `*.json` custom visualizer files in `dir`, sorted by display name.
+pub fn list(dir: &Path) -> Vec<(String, CustomViz)> {
+    scan(dir).0
 }
 
 /// Load a specific custom visualizer by file stem `id` from `dir`.
@@ -177,14 +186,59 @@ pub fn load(dir: &Path, id: &str) -> Option<CustomViz> {
     if id.is_empty() || id.contains(['/', '\\', '.']) {
         return None;
     }
-    load_file(&dir.join(format!("{id}.json")), id)
+    load_file(&dir.join(format!("{id}.json")), id).ok()
 }
 
-fn load_file(path: &Path, fallback_name: &str) -> Option<CustomViz> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    let mut viz: CustomViz = serde_json::from_str(&raw).ok()?;
+/// Variables available to layer expressions, used to validate themes on load.
+const EXPR_VARS: &[(&str, f32)] = &[
+    ("i", 0.0),
+    ("n", 1.0),
+    ("left", 0.0),
+    ("right", 100.0),
+    ("top", 0.0),
+    ("bottom", 100.0),
+    ("cx", 50.0),
+    ("cy", 50.0),
+    ("span", 100.0),
+    ("scale", 1.0),
+];
+
+fn valid_expr(expr: &str) -> bool {
+    compile_expr(expr, EXPR_VARS).is_some()
+}
+
+fn valid_color(color: &str) -> bool {
+    color.trim().is_empty() || crate::color::Color::parse(color).is_some()
+}
+
+fn load_file(path: &Path, fallback_name: &str) -> Result<CustomViz, String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| format!("cannot read file ({e})"))?;
+    if raw.trim().is_empty() {
+        return Err("file is empty".into());
+    }
+    let mut viz: CustomViz = serde_json::from_str(&raw).map_err(|e| format!("invalid JSON ({e})"))?;
     viz.repair(fallback_name);
-    Some(viz)
+    if !valid_color(&viz.color) {
+        return Err(format!("invalid colour \"{}\" (use #rrggbb)", viz.color));
+    }
+    for (idx, layer) in viz.layers.iter().enumerate() {
+        let n = idx + 1;
+        for (field, expr) in [("x", &layer.x), ("y", &layer.y), ("w", &layer.w), ("h", &layer.h)] {
+            if !valid_expr(expr) {
+                return Err(format!("layer {n} has an invalid {field} expression"));
+            }
+        }
+        if matches!(layer.shape, VizShape::Rect) && !valid_expr(&layer.radius) {
+            return Err(format!("layer {n} has an invalid radius expression"));
+        }
+        if matches!(layer.shape, VizShape::Ring) && !valid_expr(&layer.stroke) {
+            return Err(format!("layer {n} has an invalid stroke expression"));
+        }
+        if !valid_color(&layer.color) {
+            return Err(format!("layer {n} has an invalid colour \"{}\" (use #rrggbb)", layer.color));
+        }
+    }
+    Ok(viz)
 }
 
 /// Ensure `dir` exists and contains at least the starter example file if empty.
@@ -276,5 +330,26 @@ mod tests {
         assert!(compile_expr("system('calc')", &[]).is_none());
         assert!(compile_expr("b0 + unknown_var", &[]).is_none());
         assert_eq!(compile_expr("max(4, 10 * b2 + i)", &[("i", 2.0)]).as_deref(), Some("Max(4, 10 * p.b2 + 2.0000)"));
+    }
+
+    #[test]
+    fn scan_keeps_valid_themes_and_reports_invalid_files() {
+        let dir = std::env::temp_dir().join(format!("smooth-viz-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("good.json"), EXAMPLE_JSON).unwrap();
+        std::fs::write(dir.join("empty.json"), "").unwrap();
+        std::fs::write(dir.join("broken.json"), "{ \"name\": ").unwrap();
+        std::fs::write(dir.join("bad-expr.json"), r#"{"name":"Bad","layers":[{"x":"b0 + nope"}]}"#).unwrap();
+        std::fs::write(dir.join("bad-color.json"), r#"{"name":"Bad","color":"#zzzzzz"}"#).unwrap();
+        let (themes, issues) = scan(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(themes.len(), 1);
+        assert_eq!(themes[0].1.name, "Neon Rings (Example)");
+        let files: Vec<&str> = issues.iter().map(|(f, _)| f.as_str()).collect();
+        assert_eq!(files, ["bad-color.json", "bad-expr.json", "broken.json", "empty.json"]);
+        assert!(issues.iter().any(|(f, r)| f == "empty.json" && r == "file is empty"));
+        assert!(issues.iter().any(|(f, r)| f == "bad-expr.json" && r.contains("layer 1") && r.contains("x")));
+        assert!(issues.iter().any(|(f, r)| f == "bad-color.json" && r.contains("colour")));
     }
 }

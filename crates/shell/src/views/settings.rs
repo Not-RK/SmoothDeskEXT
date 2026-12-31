@@ -557,6 +557,12 @@ fn rows(l: &mut List, p: Page) {
                         l.select("Custom theme", "Pick a JSON theme from the visualizers folder", theme, Menu::VizCustom);
                         l.button("Custom visualizer folder", "Place <name>.json themes in %LOCALAPPDATA%\\SmoothDeskEXT\\visualizers, then click Reload", "Open folder", Act::VizOpenFolder);
                         l.button("Custom visualizers", "Re-read all .json themes from the visualizers folder", "Reload", Act::VizReload);
+                        if !st.custom_viz_errors.is_empty() {
+                            let shown: Vec<String> = st.custom_viz_errors.iter().take(6).map(|(file, reason)| format!("{file}: {reason}")).collect();
+                            let more = st.custom_viz_errors.len().saturating_sub(shown.len());
+                            let suffix = if more > 0 { format!("; and {more} more") } else { String::new() };
+                            l.note(&format!("Skipped {} invalid theme(s) - {}{}", st.custom_viz_errors.len(), shown.join("; "), suffix));
+                        }
                     }
                 }
                 let status_sub = match st.music_deps {

@@ -285,9 +285,7 @@ impl App {
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
-        let viz_dir = util::data_dir().join("visualizers");
-        smooth_core::visualizer::ensure_example(&viz_dir);
-        st.custom_vizs = smooth_core::visualizer::list(&viz_dir);
+        st.reload_custom_vizs();
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));

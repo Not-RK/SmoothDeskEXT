@@ -515,6 +515,8 @@ pub struct State {
     pub bar_music_open: bool,
     /// Custom JSON visualizer themes from `%LOCALAPPDATA%\SmoothDeskEXT\visualizers`.
     pub custom_vizs: Vec<(String, smooth_core::visualizer::CustomViz)>,
+    /// Skipped theme files and why they were not valid (`file name`, reason).
+    pub custom_viz_errors: Vec<(String, String)>,
     /// Bumped on reload so the overlay rebuilds the active custom theme.
     pub viz_version: u64,
     pub about_tip: Option<usize>,
@@ -678,6 +680,7 @@ impl State {
             music_installing: false,
             bar_music_open: false,
             custom_vizs: vec![],
+            custom_viz_errors: vec![],
             viz_version: 0,
             about_tip: None,
             yt_tab: MusicTab::Results,
@@ -756,6 +759,14 @@ impl State {
     }
     pub fn music_playing(&self) -> bool {
         self.yt_playing || self.track.as_ref().is_some_and(|t| t.playing)
+    }
+    /// Re-read custom themes from `%LOCALAPPDATA%\SmoothDeskEXT\visualizers`, keeping skipped files as errors.
+    pub fn reload_custom_vizs(&mut self) {
+        let dir = smooth_platform::util::data_dir().join("visualizers");
+        smooth_core::visualizer::ensure_example(&dir);
+        let (themes, errors) = smooth_core::visualizer::scan(&dir);
+        self.custom_vizs = themes;
+        self.custom_viz_errors = errors;
     }
     /// The chosen custom visualizer, or the first valid theme when the saved id is missing.
     pub fn active_custom_viz(&self) -> Option<&(String, smooth_core::visualizer::CustomViz)> {
