@@ -250,7 +250,8 @@ pub fn ensure_example(dir: &Path) {
 }
 
 /// Compile a user math expression into a safe DirectComposition expression string.
-/// Supports numbers, `+ - * / ( ) ,`, `b0..b4` (`p.b0..p.b4`), scalar `vars`, and safe math functions.
+/// Supports numbers, `+ - * / ( ) ,`, `b0..b4` (`p.a..p.e`, the property-set keys animated by `BarViz`),
+/// scalar `vars`, and safe math functions.
 pub fn compile_expr(expr: &str, vars: &[(&str, f32)]) -> Option<String> {
     let s = expr.trim();
     if s.is_empty() || s.len() > 256 {
@@ -283,11 +284,13 @@ pub fn compile_expr(expr: &str, vars: &[(&str, f32)]) -> Option<String> {
                 out.push_str(&format!("{val:.4}"));
             } else {
                 let mapped = match ident {
-                    "b0" => "p.b0",
-                    "b1" => "p.b1",
-                    "b2" => "p.b2",
-                    "b3" => "p.b3",
-                    "b4" => "p.b4",
+                    // `BarViz` stores the five audio bands under the keys `a..e` (see `BAR` in parts.rs),
+                    // so custom expressions must reference `p.a..p.e`, not `p.b0..p.b4`.
+                    "b0" => "p.a",
+                    "b1" => "p.b",
+                    "b2" => "p.c",
+                    "b3" => "p.d",
+                    "b4" => "p.e",
                     "pi" => "3.1415926",
                     "abs" | "Abs" => "Abs",
                     "min" | "Min" => "Min",
@@ -322,14 +325,27 @@ mod tests {
         assert_eq!(viz.base, VizBase::Rings);
         assert_eq!(viz.layers.len(), 1);
         let expr = compile_expr(&viz.layers[0].w, &[("scale", 1.0)]).unwrap();
-        assert!(expr.contains("p.b0"));
+        assert!(expr.contains("p.a"));
+    }
+
+    #[test]
+    fn band_names_compile_to_property_set_keys() {
+        let vars = [("scale", 1.0)];
+        for (src, want) in [("b0", "p.a"), ("b1", "p.b"), ("b2", "p.c"), ("b3", "p.d"), ("b4", "p.e")] {
+            assert_eq!(compile_expr(src, &vars).as_deref(), Some(want));
+        }
+        let expr = compile_expr("(3 + 22 * (b0 + b1 + b2 + b3 + b4)) * scale", &vars).unwrap();
+        assert!(!expr.contains("p.b0") && !expr.contains("p.b1"), "unexpected band key in {expr}");
+        for key in ["p.a", "p.b", "p.c", "p.d", "p.e"] {
+            assert!(expr.contains(key), "missing {key} in {expr}");
+        }
     }
 
     #[test]
     fn unsafe_identifiers_are_rejected() {
         assert!(compile_expr("system('calc')", &[]).is_none());
         assert!(compile_expr("b0 + unknown_var", &[]).is_none());
-        assert_eq!(compile_expr("max(4, 10 * b2 + i)", &[("i", 2.0)]).as_deref(), Some("Max(4, 10 * p.b2 + 2.0000)"));
+        assert_eq!(compile_expr("max(4, 10 * b2 + i)", &[("i", 2.0)]).as_deref(), Some("Max(4, 10 * p.c + 2.0000)"));
     }
 
     #[test]

@@ -577,7 +577,8 @@ impl Overlay {
                 if !pills.is_empty() {
                     let bottom = st.cfg.bar.edge == Edge::Bottom;
                     let made = match custom_viz {
-                        Some(cfg) => BarViz::custom(&self.gfx, size, cfg, &pills, col, self.scale, bottom),
+                        Some(cfg) => BarViz::custom(&self.gfx, size, cfg, &pills, col, self.scale, bottom)
+                            .or_else(|_| BarViz::new(&self.gfx, size, mode, &pills, col, self.scale, bottom)),
                         None => BarViz::new(&self.gfx, size, mode, &pills, col, self.scale, bottom),
                     };
                     if let Ok(v) = made {
