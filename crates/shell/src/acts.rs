@@ -73,6 +73,13 @@ impl App {
         match a {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
+                // Custom themes are re-read whenever the picker opens, so edits to JSON files
+                // show up without needing the Reload button.
+                if m == Menu::VizCustom {
+                    self.st.reload_custom_vizs();
+                    self.st.viz_version = self.st.viz_version.wrapping_add(1);
+                    self.dirty |= topic::VIEW | topic::MEDIA;
+                }
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
@@ -483,6 +490,20 @@ impl App {
                     crate::jobs::check_music_deps(&self.link);
                 }
                 self.dirty |= topic::VIEW;
+            }
+            Act::VizReload => {
+                self.st.reload_custom_vizs();
+                self.st.viz_version = self.st.viz_version.wrapping_add(1);
+                self.dirty |= topic::VIEW | topic::MEDIA;
+            }
+            Act::VizOpenFolder => {
+                self.st.reload_custom_vizs();
+                self.st.viz_version = self.st.viz_version.wrapping_add(1);
+                self.dirty |= topic::VIEW | topic::MEDIA;
+                let path = util::data_dir().join("visualizers").to_string_lossy().into_owned();
+                util::thread("open", move || {
+                    util::open(&path);
+                });
             }
             Act::AboutTip(i) => {
                 self.st.about_tip = if self.st.about_tip == Some(i) { None } else { Some(i) };

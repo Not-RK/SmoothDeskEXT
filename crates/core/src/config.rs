@@ -46,7 +46,7 @@ choice!(
 );
 choice!(
     /// Style of the music-reactive visualizer around the taskbar pills.
-    VisualizerStyle { Glow, Bars, Wave, Border }
+    VisualizerStyle { Glow, Bars, Wave, Border, Rings, Mirror, Dots, Spark, Custom }
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
@@ -240,6 +240,8 @@ pub struct Bar {
     pub hide_idle_music: bool,
     pub visualizer: bool,
     pub visualizer_style: VisualizerStyle,
+    /// File stem (without `.json`) of the active custom visualizer theme in `%LOCALAPPDATA%\SmoothDeskEXT\visualizers\`.
+    pub visualizer_custom: String,
     pub yt_music_widget: bool,
     pub battery: BatteryLook,
     pub disk: DiskShows,
@@ -418,6 +420,7 @@ impl Default for Bar {
             hide_idle_music: false,
             visualizer: false,
             visualizer_style: VisualizerStyle::Glow,
+            visualizer_custom: String::new(),
             yt_music_widget: false,
             battery: BatteryLook::Classic,
             show_desktop: None,
