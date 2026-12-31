@@ -304,7 +304,6 @@ pub fn english(text: &str) -> Option<&'static str> {
     let t = current().texts();
     t.back.get_or_init(|| t.one.iter().map(|(en, t)| (*t, *en)).collect()).get(text).copied()
 }
-}
 /// Whether every language other than English has this text.
 pub fn known(en: &str) -> bool {
     LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))
