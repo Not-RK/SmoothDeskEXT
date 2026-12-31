@@ -15,25 +15,48 @@
 
 ## Showcase
 
-### Animated tour
+### Feature clips
 
-![SmoothDeskEXT animated UI tour](docs/images/showcase.webp)
+Real SmoothDeskEXT clips (muted, looped).
 
-> Base UI tour from the upstream Smooth Desktop visuals that SmoothDeskEXT builds on (dark/light glass, Start, Settings, Files, Task Manager, Launcher, Clipboard).
+| Music Hub | Wallpaper panel |
+|---|---|
+| ![Music Hub: search YouTube Music and play a track](docs/images/music-hub.gif) | ![Wallpaper panel: Local gallery and Wallhaven search](docs/images/wallpaper.gif) |
+| **Visualizer styles** | **Custom visualizer live** |
+| ![Switching visualizer styles and picking a custom Aurora Pulse theme](docs/images/visualizer-styles.gif) | ![Aurora Pulse custom visualizer running above the music pill](docs/images/visualizer-live.gif) |
+| **Vertical bar (right edge)** | **Custom visualizer settings** |
+| ![Vertical bar on the right edge of the screen](docs/images/vertical-bar.gif) | ![Visualizer style and custom theme settings](docs/images/custom-settings.gif) |
 
-### Screenshots
+- **Music Hub:** search YouTube Music, pick a track, and get the now-playing card with seek and controls on the bar.
+- **Wallpaper panel:** built-in **Local** gallery and **Wallhaven** search, applying wallpapers live from the bar panel.
+- **Visualizer styles / live / settings:** switch built-in styles and a custom `Aurora Pulse` theme, see it running above the music pill, and manage themes from **Settings → Bar → Music** (`Open folder` / `Reload`).
+- **Vertical bar:** set **Bar → Position → Right** and the whole bar becomes an upright strip on the right edge.
+
+### Upstream visuals & original screenshots
+
+SmoothDeskEXT builds on the original Smooth projects. To see each author's own project and its original screenshots, click through the repository links:
+
+- **[laroping/smooth-desktop](https://github.com/laroping/smooth-desktop)** - base Windows 11 shell & glass compositor architecture; source of the upstream tour and screenshots below.
+- **[fursonek/smooth](https://github.com/fursonek/smooth)** - original Smooth glass bar & motion design.
+- **[HuhDept/WinRust](https://github.com/HuhDept/WinRust)** - Explorer, Task Manager, picker, and OCR/TempClean/Window Toss inspirations.
+
+**Animated tour** (compiled from upstream Smooth Desktop visuals: dark/light glass, Start, Settings, Files, Task Manager, Launcher, Clipboard) - click to open the original project:
+
+[![SmoothDeskEXT animated UI tour](docs/images/showcase.webp)](https://github.com/laroping/smooth-desktop)
+
+**Upstream screenshots** - click any image to open the original project:
 
 | Dark glass | Light glass |
 |---|---|
-| ![Dark theme](docs/images/dark.webp) | ![Light theme](docs/images/light.webp) |
+| [![Dark theme](docs/images/dark.webp)](https://github.com/laroping/smooth-desktop) | [![Light theme](docs/images/light.webp)](https://github.com/laroping/smooth-desktop) |
 | **Settings** | **Launcher search** |
-| ![Settings](docs/images/settings.webp) | ![Launcher search](docs/images/search.webp) |
+| [![Settings](docs/images/settings.webp)](https://github.com/laroping/smooth-desktop) | [![Launcher search](docs/images/search.webp)](https://github.com/laroping/smooth-desktop) |
 | **File Explorer (`--files`)** | **Task Manager (`--tasks`)** |
-| ![Files](docs/images/files.webp) | ![Tasks](docs/images/tasks.webp) |
+| [![Files](docs/images/files.webp)](https://github.com/laroping/smooth-desktop) | [![Tasks](docs/images/tasks.webp)](https://github.com/laroping/smooth-desktop) |
 | **Clipboard history** | **Upstream banner** |
-| ![Clipboard](docs/images/clipboard.webp) | ![Banner](docs/images/banner.webp) |
+| [![Clipboard](docs/images/clipboard.webp)](https://github.com/laroping/smooth-desktop) | [![Banner](docs/images/banner.webp)](https://github.com/laroping/smooth-desktop) |
 
-### Custom visualizer preview
+### Custom visualizer theme preview
 
 ![Aurora Pulse custom visualizer theme](docs/images/visualizer-aurora.webp)
 
