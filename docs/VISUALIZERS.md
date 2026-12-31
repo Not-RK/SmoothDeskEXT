@@ -151,4 +151,5 @@ A file is rejected when it is empty, is not valid JSON, has a colour that is not
 
 - **Theme not listed**: make sure the file ends in `.json` and has no syntax errors (a trailing comma is not allowed in JSON). Reopen the **Custom theme** dropdown.
 - **Nothing shows on the taskbar**: the visualizer only runs while music is playing and while the bar is visible (a window covering the bar hides it).
+- **Theme loaded but nothing visible**: with `behind: true` the theme is drawn under the taskbar pills, so layers placed around `cy` (inside the pill row) are covered by the pill glass. For a bottom bar, draw above the pills with `top - ...` (for example `"y": "top - 6 * scale - (3 + 22 * b0) * scale"`); for a top bar, draw below them with `bottom + ...`. Alternatively set `"behind": false` to draw on top of the pills.
 - **Theme looks dim**: `behind: true` draws under the pills; set it to `false` to draw on top.
