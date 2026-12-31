@@ -283,7 +283,7 @@ pub fn draw(ui: &mut Ui) {
     a.cut_top(10.0);
     // Mini-player: previous (restart when past 3 s), play/pause, next and a seekable progress bar.
     let (pos, dur, _has, can_seek) = clock(st);
-    let mut row = a.cut_top(32.0);
+    let row = a.cut_top(32.0);
     if m.has_track {
         let pr = rect(row.x, row.cy() - 14.0, 28.0, 28.0);
         if m.yt || m.can_prev {
