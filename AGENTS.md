@@ -51,7 +51,7 @@
      - **Invalid-theme warnings (`5d34d0f`, test fix `385d294`):** `visualizer::scan()` returns `(themes, issues)`; `load_file()` rejects empty files, invalid JSON, invalid `#rrggbb` colours, and invalid layer expressions (shape-aware: `radius` for `rect`, `stroke` for `ring`, `x/y/w/h` always). `State.custom_viz_errors` + `State::reload_custom_vizs()`; Settings shows `"Skipped N invalid theme(s) - file: reason"` note under `Custom`, and `Menu::VizCustom` shows a red `"N invalid theme(s) skipped - see Settings"` row. Unit test `scan_keeps_valid_themes_and_reports_invalid_files` covers valid + empty + malformed JSON + bad expression + bad colour.
   2. **Verification done:**
      - CI `ci.yml` run `52953455202` **green** on `2d1444c` and run `52957379040` **green** on `385d294` (`397 passed; 0 failed; 5 ignored` + all auxiliary test binaries ok; `scan_keeps_valid_themes_and_reports_invalid_files ... ok`).
-     - Dev artifact `artifact.yml` run `52954075096` green on `2d1444c`; run `52958199806` on `385d294` (`SmoothDeskEXT-dev`, retention 7 days).
+     - Dev artifact `artifact.yml` run `52954075096` green on `2d1444c`; run `52958199806` **green** on `385d294` (`SmoothDeskEXT-dev` id `18327166631`, 7.43 MB, retention 7 days, expires 2027-01-07).
      - Sample themes written to user's `%LOCALAPPDATA%\SmoothDeskEXT\visualizers`: `sample-mirror-bars.json`, `sample-pulse-dots.json`, `sample-sunset-rings.json`; invalid test files `broken-empty.json`, `broken-json.json`, `broken-expr.json`, `broken-color.json` (delete after testing warnings).
   3. **Remaining for next agent:**
      - Wait for user to test dev artifact from run `52958199806` (new styles, custom themes, Reload, invalid-theme warning note + menu row).
