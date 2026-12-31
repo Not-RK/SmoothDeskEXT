@@ -595,3 +595,5 @@ Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S = Wischen Ct
 Open touchpad settings = Open touchpad settings
 Left = Links
 Right = Rechts
+Touchpad gestures = Touchpad-Gesten
+3-finger & 4-finger swipes and taps for windows, desktop, search and panels = 3- und 4-Finger-Wischen und Tippen für Fenster, Desktop, Suche und Menüs

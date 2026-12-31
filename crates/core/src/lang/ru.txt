@@ -594,3 +594,5 @@ Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S = Смахи
 Open touchpad settings = Open touchpad settings
 Left = Слева
 Right = Справа
+Touchpad gestures = Жесты тачпада
+3-finger & 4-finger swipes and taps for windows, desktop, search and panels = Свайпы и касания 3 и 4 пальцами для окон, рабочего стола, поиска и панелей

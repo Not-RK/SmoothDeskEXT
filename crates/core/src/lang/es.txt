@@ -597,3 +597,5 @@ Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S = Deslizar C
 Open touchpad settings = Open touchpad settings
 Left = Izquierda
 Right = Derecha
+Touchpad gestures = Gestos del panel táctil
+3-finger & 4-finger swipes and taps for windows, desktop, search and panels = Deslizamientos y toques con 3 y 4 dedos para ventanas, escritorio, búsqueda y paneles

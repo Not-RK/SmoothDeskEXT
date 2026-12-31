@@ -595,3 +595,5 @@ Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S = Balayer Ct
 Open touchpad settings = Open touchpad settings
 Left = Gauche
 Right = Droite
+Touchpad gestures = Gestes du pavé tactile
+3-finger & 4-finger swipes and taps for windows, desktop, search and panels = Balayages et appuis à 3 et 4 doigts pour fenêtres, bureau, recherche et panneaux

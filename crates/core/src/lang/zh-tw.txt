@@ -597,3 +597,5 @@ Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S = 滑動 Ctr
 Open touchpad settings = Open touchpad settings
 Left = 左側
 Right = 右側
+Touchpad gestures = 觸控板手勢
+3-finger & 4-finger swipes and taps for windows, desktop, search and panels = 三指與四指滑動和輕點以切換視窗、桌面、搜尋與面板

@@ -594,3 +594,5 @@ Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S = Gesty zaaw
 Open touchpad settings = Otwórz ustawienia płytki dotykowej
 Left = Po lewej
 Right = Po prawej
+Touchpad gestures = Gesty gładzika
+3-finger & 4-finger swipes and taps for windows, desktop, search and panels = Przesunięcia i stuknięcia 3 i 4 palcami dla okien, pulpitu, wyszukiwania i paneli

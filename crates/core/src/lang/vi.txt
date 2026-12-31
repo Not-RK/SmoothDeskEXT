@@ -598,3 +598,5 @@ Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S = Vuốt Ctr
 Open touchpad settings = Open touchpad settings
 Left = Trái
 Right = Phải
+Touchpad gestures = Cử chỉ bàn di chuột
+3-finger & 4-finger swipes and taps for windows, desktop, search and panels = Vuốt và chạm 3 và 4 ngón tay cho cửa sổ, màn hình nền, tìm kiếm và bảng điều khiển
