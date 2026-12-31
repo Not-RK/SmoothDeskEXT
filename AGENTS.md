@@ -38,7 +38,8 @@
   - `v1.1.0`, `v1.1.1`, `v1.1.2` released; `README.md` updated (`12943ec`).
   - **Batch 1 (`0b57762`):** Settings Search, Bluetooth Quick Connect + colored battery %, Lock Islands + Same Height, Round Corners Slider, Explorer Speedups & Crash-Safe Screenshots.
   - **Batch 2 (`feat/upstream-sync-b2` merged to `main`, CI `52936673120` green):** Battery Icon Styles, Custom Clock & Seconds Preview, Discord/Electron Notification Deep-Link, Windows Account DP, Full-Width Glass Bar Strip, Expanded 46-page Windows 11 Settings Search (`EXTRA_PAGES`), and 4×4 Start Drag-and-Drop Folders (`StartPins`, `StartFolder` sheet, `Field::FolderName`).
-- **Next task:** Wait for user confirmation on `v1.2.0` OTA release or Batch 3 upstream sync.
+  - **Batch 3 (`feat/upstream-sync-b3` merged to `main`, CI `52941811218` green):** Precision Touchpad 3/4-Finger Gestures (`touchpad.rs`, `gesture.rs`), Mac-style Quick Look Spacebar tap/hold (`b4948f0`), Vertical/Upright Left & Right Bar placement (`0a706b9`, `e225c76`), 1.0.8 Polish (Permanent-mode startup toggle fix `a9de164`, typed-letter fade-in `8225ffa`, panel & rounded-corner glass shadows `761adfc`/`a28dec2`), 1.5s Instant Notification Polling (`notify.rs`), and interactive **What's new** guide cards in `Settings → About` (`Act::AboutTip`, `st.about_tip`).
+- **Next task:** Wait for user confirmation on `v1.2.0` OTA release (or dev artifact build if requested).
 - **Do not touch:** `v1.0.10` / `v1.1.0` / `v1.1.1` / `v1.1.2` tags; future releases/tags/version bumps without explicit user confirmation.
 
 ### Phase 2 Handoff — LastWave engine + native Music Widget (branch `integration/next-build`)
