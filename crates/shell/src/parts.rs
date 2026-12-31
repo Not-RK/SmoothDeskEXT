@@ -218,7 +218,7 @@ pub fn desktop_soon() {
     });
 }
 /// The menu of the desktop (0 only gets it ready, 1 at a point, 2 for the menu key) pasting there (3), a look into the
-/// selected file (4) or the end of it (5), done by the file manager, in a process that stays.
+/// selected file (4) or the space bar let go after `x` milliseconds (5), done by the file manager, in a process that stays.
 pub fn on_desktop(what: usize, x: i32, y: i32) {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     use std::time::Duration;
@@ -311,8 +311,25 @@ pub fn reveal(path: &str) {
 fn zip_mark() -> std::path::PathBuf {
     util::data_dir().join("apps").join("rust-explorer").join("zip-default-app")
 }
-pub fn hold_preview() -> std::path::PathBuf {
-    zip_mark().with_file_name("hold-preview")
+/// What the space bar does with the look into a file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Space {
+    /// A tap leaves it open until the next, a long press shows it until the key is let go. As on a Mac.
+    Both,
+    Hold,
+    Press,
+}
+/// The file manager looks for the same files (`way` there). None of them: `Both`.
+const SPACES: [(Space, &str); 2] = [(Space::Hold, "hold-preview"), (Space::Press, "press-preview")];
+pub fn space() -> Space {
+    SPACES.iter().find(|s| zip_mark().with_file_name(s.1).exists()).map_or(Space::Both, |s| s.0)
+}
+pub fn set_space(to: Space) {
+    let _ = zip_mark().parent().map(std::fs::create_dir_all);
+    for (what, name) in SPACES {
+        let p = zip_mark().with_file_name(name);
+        let _ = if what == to { std::fs::write(p, "") } else { std::fs::remove_file(p) };
+    }
 }
 pub fn own_zip() -> bool {
     !zip_mark().exists()

@@ -646,12 +646,8 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
-            Act::HoldPreview(on) => {
-                let p = crate::parts::hold_preview();
-                if on {
-                    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-                    let _ = std::fs::write(p, "");
-                } else { let _ = std::fs::remove_file(p); }
+            Act::Space(to) => {
+                crate::parts::set_space(to);
                 self.dirty |= topic::VIEW;
             }
             Act::OwnZip(on) => {

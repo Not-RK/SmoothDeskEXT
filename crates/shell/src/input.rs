@@ -1380,7 +1380,8 @@ impl App {
             Key::DeskNear => crate::parts::on_desktop(0, 0, 0),
             Key::DeskKey => crate::parts::on_desktop(2, 0, 0),
             Key::DeskDismiss => crate::parts::on_desktop(6, 0, 0),
-            Key::DeskLook(close) => crate::parts::on_desktop(if close { 5 } else { 4 }, 0, 0),
+            Key::DeskLook(None) => crate::parts::on_desktop(4, 0, 0),
+            Key::DeskLook(Some(held)) => crate::parts::on_desktop(5, held, 0),
             Key::DeskPaste => crate::parts::on_desktop(3, 0, 0),
             Key::Notifications => toggle(self, What::Clock, false),
             Key::Tray => {

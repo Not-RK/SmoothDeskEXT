@@ -318,8 +318,8 @@ pub enum Act {
     /// Be the shell of Windows from the next sign-in on, or not any more.
     Permanent(bool),
     PermanentLater,
+    Space(crate::parts::Space),
     /// Archives open in the built-in file manager, or in the program Windows has for them.
-    HoldPreview(bool),
     OwnZip(bool),
     /// Ends what runs in the background for nothing.
     Clean,

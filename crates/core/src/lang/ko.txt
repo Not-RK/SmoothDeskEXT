@@ -571,8 +571,13 @@ To recover Explorer, hold left Shift + left Ctrl at sign-in, or run rollback.bat
 Replace Start = Replace Start
 Smooth screenshots = Smooth screenshots
 Win+Shift+S without the Windows notification = Win+Shift+S without the Windows notification
-Hold Space for preview = Hold Space for preview
-Off: press Space again to close = Off: press Space again to close
+Preview with Space = 스페이스바로 미리 보기
+A tap keeps it open, holding shows it until you let go = 짧게 누르면 계속 열려 있고, 길게 누르면 뗄 때까지 표시
+It closes when you let go = 키를 떼면 닫힙니다
+Press again to close it = 다시 누르면 닫힙니다
+Both = 둘 다
+Hold = 길게
+Press = 누르기
 Browse ZIP files as folders = Browse ZIP files as folders
 Hide the bar in full-screen games = Hide the bar in full-screen games
 Genie effect = Genie effect

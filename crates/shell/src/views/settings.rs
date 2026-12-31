@@ -392,8 +392,17 @@ fn rows(l: &mut List, p: Page) {
             let snip = cfg.general.smooth_snip.unwrap_or(st.permanent.active);
             l.toggle(tr("Smooth screenshots"), tr("Win+Shift+S without the Windows notification"), snip,
                 if snip { |c| c.general.smooth_snip = Some(false) } else { |c| c.general.smooth_snip = Some(true) });
-            let hold = crate::parts::hold_preview().exists();
-            l.switch(tr("Hold Space for preview"), tr("Off: press Space again to close"), hold, Act::HoldPreview(!hold));
+            {
+                use crate::parts::Space;
+                let now = crate::parts::space();
+                let sub = match now {
+                    Space::Both => tr("A tap keeps it open, holding shows it until you let go"),
+                    Space::Hold => tr("It closes when you let go"),
+                    Space::Press => tr("Press again to close it"),
+                };
+                let items = [(tr("Both"), Space::Both), (tr("Hold"), Space::Hold), (tr("Press"), Space::Press)].map(|(t, s)| (t.to_string(), s == now, Act::Space(s)));
+                l.choose(tr("Preview with Space"), sub, &items);
+            }
             l.switch(tr("Open archives here"), tr("Browse ZIP files as folders"), st.own_zip, Act::OwnZip(!st.own_zip));
             if !p.fixed() {
             l.toggle(tr("Replace Task Manager"), tr("Ctrl+Shift+Esc and Ctrl+Alt+Del open the built-in one"), cfg.general.own_tasks, |c| c.general.own_tasks ^= true);
