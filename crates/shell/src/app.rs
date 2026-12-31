@@ -43,6 +43,7 @@ pub(crate) enum DragTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Minute,
+    StartGroup,
     BarClock,
     Second,
     Stats,
@@ -714,6 +715,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::StartGroup => self.arm_start_group(),
             Tick::Spin => {
                 let active = self.st.net.scanning || self.st.wifi_spin_until.is_some_and(|u| Instant::now() < u);
                 if active && self.panel() == Some(&What::Quick(Quick::Wifi)) {
@@ -1328,8 +1330,11 @@ impl App {
                 let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
                 let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
                 if start.is_some() || bar.is_some() {
-                    let without = |v: Vec<String>| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>();
-                    let (start, bar) = (start.map(without), bar.map(without));
+                    let bar = bar.map(|v| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>());
+                    let start = start.map(|mut v| {
+                        v.set_pin(&id, false);
+                        v
+                    });
                     self.set(|c| {
                         c.bar.start_pins = start.or(c.bar.start_pins.take());
                         c.bar.pins = bar.or(c.bar.pins.take());
@@ -1764,7 +1769,11 @@ impl App {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
-        let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
+        let bar = st.cfg.bar.pins.as_deref().map(mend);
+        let mut start = st.cfg.bar.start_pins.clone();
+        if let Some(start) = &mut start {
+            start.mend(|id| mend(&[id.to_string()]).pop().unwrap_or_else(|| id.to_string()));
+        }
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
     }
@@ -2113,8 +2122,8 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
-                self.st.folder_edit = None;
-                self.st.folder_view = None;
+                self.st.start_folder = None;
+                self.st.pin_drag = None;
                 if self.st.cfg.search.files {
                     smooth_platform::files::warm();
                 }

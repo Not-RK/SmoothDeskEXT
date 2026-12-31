@@ -234,8 +234,9 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_on_left: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub start_folders: BTreeMap<String, String>,
-    pub start_pins: Option<Vec<String>>,
+    pub start_pins: Option<crate::start::StartPins>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
     pub all_tray_icons: bool,
@@ -492,6 +493,10 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.look.corners = if self.look.corners.is_finite() { self.look.corners.clamp(0.0, 100.0).round() } else { 100.0 };
+        if let Some(pins) = &mut self.bar.start_pins {
+            pins.adopt(&std::mem::take(&mut self.bar.start_folders));
+            pins.repair();
+        }
         self.bar.work_area_gap = self.bar.work_area_gap.min(Bar::GAP_MAX);
         self.bar.edge_gap = self.bar.edge_gap.min(Bar::GAP_MAX);
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };

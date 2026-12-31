@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::start::{StartPins, Tile};
 use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -114,51 +115,28 @@ impl App {
                 v.retain(|p| *p != id);
                 self.set(|c| c.bar.pins = Some(v));
             }
-            Act::RemoveFolder(name) => {
-                self.st.folder_view = None;
-                self.st.folder_edit = None;
-                self.set(|c| crate::views::start::ungroup(&mut c.bar, &name));
-                self.set_field(Some(Field::Search));
-                self.dirty |= topic::VIEW;
-            }
-            Act::ViewFolder(name) => {
-                self.st.folder_view = name;
-                self.dirty |= topic::VIEW;
-            }
             Act::StartView => {
                 self.st.start_grid = !self.st.start_grid;
                 self.dirty |= topic::VIEW;
             }
-            Act::GroupPin(id, name) => {
-                if self.panel() != Some(&What::Start) { self.open(What::Start, None, None); }
-                self.st.drafts.remove(&Field::Search);
-                self.st.folder_view = None;
-                self.st.folder_edit = None;
-                if let Some(name) = name {
-                    self.set(|c| {
-                        if name.is_empty() { c.bar.start_folders.remove(&id); }
-                        else { c.bar.start_folders.insert(id, name); }
-                    });
-                    self.set_field(Some(Field::Search));
-                } else {
-                    self.st.folder_edit = Some(id);
-                    self.st.drafts.remove(&Field::Folder);
-                    self.set_field(Some(Field::Folder));
-                }
-                self.dirty |= topic::VIEW;
+            Act::StartPin(id, on) => self.arrange(|p| p.set_pin(&id, on)),
+            Act::StartTile(Tile::App(id)) => self.launch(id, false),
+            Act::StartTile(Tile::Folder(id)) => self.show_folder(Some(id)),
+            Act::EditFolder(id) => {
+                self.show_folder(Some(id));
+                let Some(f) = self.st.start_folder() else { return };
+                let mut name = TextBox::new(&f.name);
+                name.select_all();
+                self.st.drafts.insert(Field::FolderName, name);
+                self.set_field(Some(Field::FolderName));
             }
-            Act::StartPin(id, on) => {
-                let mut v = crate::views::start::pinned(&self.st);
-                v.retain(|p| *p != id);
-                if on {
-                    v.push(id.clone());
-                }
-                self.st.folder_view = None;
-                self.set(|c| {
-                    if !on { c.bar.start_folders.remove(&id); }
-                    c.bar.start_pins = Some(v);
-                });
-            }
+            Act::Ungroup(id) => self.arrange(|p| p.ungroup(id)),
+            Act::Group(app, with) => self.arrange(|p| {
+                p.group(&Tile::App(app), &with, "New folder");
+            }),
+            Act::MoveOut(id, app) => self.arrange(|p| {
+                p.move_out(id, &app);
+            }),
             Act::Uninstall(id) => {
                 self.expect();
                 self.close(false);
@@ -881,6 +859,31 @@ impl App {
         self.dirty |= topic::AGENDA;
     }
 
+    /// Change what is pinned in Start. From the first change on it has pins of its own.
+    pub fn arrange(&mut self, f: impl FnOnce(&mut StartPins)) {
+        let mut pins = self.st.start_pins();
+        f(&mut pins);
+        self.set(|c| {
+            c.bar.start_pins = Some(pins);
+            c.bar.start_folders.clear();
+        });
+        self.dirty |= topic::SEARCH;
+        if self.st.start_folder.is_some() && self.st.start_folder().is_none() {
+            self.show_folder(None);
+        }
+    }
+    pub fn show_folder(&mut self, id: Option<u32>) {
+        if self.panel() != Some(&What::Start) {
+            return;
+        }
+        self.show_focus(None);
+        self.set_field(id.is_none().then_some(Field::Search));
+        self.st.start_folder = id;
+        self.shown.tip = None;
+        self.cancel(Tick::Tip);
+        self.dirty |= topic::VIEW;
+    }
+
     /// Enter in a field, or the button next to it.
     pub fn submit(&mut self, f: Field) {
         let text = self.st.draft(f).trim().to_string();
@@ -889,16 +892,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Folder => {
-                let name: String = self.st.draft(f).trim().chars().take(40).collect();
-                if !name.is_empty() {
-                    if let Some(id) = self.st.folder_edit.take() {
-                        self.set(|c| { c.bar.start_folders.insert(id, name); });
-                    }
-                    self.set_field(Some(Field::Search));
-                    self.dirty |= topic::VIEW;
-                }
-            }
+            Field::FolderName => self.set_field(None),
             Field::Search | Field::Filter | Field::Clips | Field::Wallhaven | Field::Find => {}
             Field::Music => self.yt_search(text),
             Field::Todo | Field::Agenda => {
@@ -959,6 +953,12 @@ impl App {
         let Some(f) = self.st.field else { return };
         let t = self.st.draft(f).trim().to_string();
         match f {
+            Field::FolderName => {
+                let t: String = t.chars().take(40).collect();
+                if let Some(id) = self.st.start_folder.filter(|_| !t.is_empty()) {
+                    self.arrange(|p| p.rename(id, &t));
+                }
+            }
             Field::Name => self.set(|c| c.general.name = t),
             Field::ClockFormat => {
                 let format = smooth_core::bar_clock::pattern(&t);
