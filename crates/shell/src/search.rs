@@ -6,31 +6,53 @@ use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
 
 /// Pages of Windows settings people look for, with words they might type.
-const PAGES: &[(&str, &str, char)] = &[
-    ("Display", "ms-settings:display", g::SCREEN),
-    ("Sound", "ms-settings:sound", g::SPEAKER),
-    ("Bluetooth and devices", "ms-settings:bluetooth", g::BLUETOOTH),
-    ("Wi-Fi", "ms-settings:network-wifi", g::WIFI[4]),
-    ("Network and internet", "ms-settings:network", g::NETWORK),
-    ("Wallpaper", "ms-settings:personalization-background", g::PICTURE),
-    ("Colours", "ms-settings:personalization-colors", g::BRUSH),
-    ("Installed apps", "ms-settings:appsfeatures", g::APPS),
-    ("Default apps", "ms-settings:defaultapps", g::APPS),
-    ("Startup apps", "ms-settings:startupapps", g::APPS),
-    ("Windows Update", "ms-settings:windowsupdate", g::RESTART),
-    ("Power and sleep", "ms-settings:powersleep", g::POWER),
-    ("Storage", "ms-settings:storagesense", g::DISK),
-    ("Mouse", "ms-settings:mousetouchpad", g::SETTINGS),
-    ("Keyboard", "ms-settings:easeofaccess-keyboard", g::KEYBOARD),
-    ("Language and region", "ms-settings:regionlanguage", g::GLOBE),
-    ("Date and time", "ms-settings:dateandtime", g::CLOCK),
-    ("Printers and scanners", "ms-settings:printers", g::FILE),
-    ("Accounts", "ms-settings:yourinfo", g::PERSON),
-    ("Privacy and security", "ms-settings:privacy", g::SHIELD),
-    ("Windows Security", "windowsdefender:", g::SHIELD),
-    ("Night light", "ms-settings:nightlight", g::NIGHT),
-    ("Taskbar", "ms-settings:taskbar", g::APPS),
-    ("About this PC", "ms-settings:about", g::INFO),
+const PAGES: &[(&str, &str, char, &str)] = &[
+    ("Display", "ms-settings:display", g::SCREEN, "resolution|brightness|scale|monitor|hdr|refresh rate"),
+    ("Sound", "ms-settings:sound", g::SPEAKER, "audio|volume|microphone|output|input|mixer"),
+    ("Notifications", "ms-settings:notifications", g::BELL, "notification|alerts|banners|do not disturb|dnd"),
+    ("Focus", "ms-settings:quiethours", g::MOON, "focus assist|quiet hours|do not disturb"),
+    ("Bluetooth and devices", "ms-settings:bluetooth", g::BLUETOOTH, "pair|headphones|earbuds"),
+    ("Wi-Fi", "ms-settings:network-wifi", g::WIFI[4], "wireless|wifi|hotspot"),
+    ("Ethernet", "ms-settings:network-ethernet", g::ETHERNET, "lan|wired"),
+    ("VPN", "ms-settings:network-vpn", g::SHIELD, "virtual private network"),
+    ("Proxy", "ms-settings:network-proxy", g::GLOBE, "proxy settings"),
+    ("Network and internet", "ms-settings:network", g::NETWORK, "internet|adapter|data usage"),
+    ("Wallpaper", "ms-settings:personalization-background", g::PICTURE, "background|desktop background"),
+    ("Colours", "ms-settings:personalization-colors", g::BRUSH, "colors|accent|dark mode|light mode|transparency"),
+    ("Themes", "ms-settings:themes", g::BRUSH, "theme"),
+    ("Lock screen", "ms-settings:lockscreen", g::LOCK, "lockscreen"),
+    ("Start", "ms-settings:personalization-start", g::APPS, "start settings"),
+    ("Taskbar", "ms-settings:taskbar", g::APPS, "taskbar settings"),
+    ("Fonts", "ms-settings:fonts", g::TEXT, "typeface"),
+    ("Installed apps", "ms-settings:appsfeatures", g::APPS, "apps and features|uninstall|programs"),
+    ("Default apps", "ms-settings:defaultapps", g::APPS, "file association|browser"),
+    ("Startup apps", "ms-settings:startupapps", g::APPS, "startup|boot"),
+    ("Optional features", "ms-settings:optionalfeatures", g::APPS, "features"),
+    ("Windows Update", "ms-settings:windowsupdate", g::RESTART, "update|check for updates"),
+    ("Recovery", "ms-settings:recovery", g::RESTART, "reset this pc|advanced startup"),
+    ("Activation", "ms-settings:activation", g::KEY, "product key|license"),
+    ("Power and sleep", "ms-settings:powersleep", g::POWER, "battery|power mode|energy saver|sleep|screen timeout"),
+    ("Battery saver", "ms-settings:batterysaver", g::BATTERY[5], "battery|energy"),
+    ("Storage", "ms-settings:storagesense", g::DISK, "disk space|cleanup|storage sense"),
+    ("Multitasking", "ms-settings:multitasking", g::WINDOW, "snap windows|alt tab|virtual desktops"),
+    ("Clipboard", "ms-settings:clipboard", g::PASTE, "clipboard history"),
+    ("Mouse", "ms-settings:mousetouchpad", g::SETTINGS, "pointer|cursor|scroll"),
+    ("Touchpad", "ms-settings:devices-touchpad", g::SETTINGS, "trackpad|gestures"),
+    ("Keyboard", "ms-settings:easeofaccess-keyboard", g::KEYBOARD, "typing"),
+    ("Language and region", "ms-settings:regionlanguage", g::GLOBE, "locale|country|keyboard layout"),
+    ("Date and time", "ms-settings:dateandtime", g::CLOCK, "timezone|time zone|clock"),
+    ("Printers and scanners", "ms-settings:printers", g::FILE, "print|scanner"),
+    ("Accounts", "ms-settings:yourinfo", g::PERSON, "user|sign in|profile|your info"),
+    ("Privacy and security", "ms-settings:privacy", g::SHIELD, "permissions"),
+    ("Microphone privacy", "ms-settings:privacy-microphone", g::MIC, "mic permission"),
+    ("Camera privacy", "ms-settings:privacy-webcam", g::CAMERA, "webcam permission"),
+    ("Location", "ms-settings:privacy-location", g::GLOBE, "gps|location permission"),
+    ("Windows Security", "windowsdefender:", g::SHIELD, "defender|antivirus|virus|firewall"),
+    ("Night light", "ms-settings:nightlight", g::NIGHT, "blue light|warm screen"),
+    ("Accessibility", "ms-settings:easeofaccess-display", g::INFO, "ease of access|magnifier|narrator|high contrast"),
+    ("Game Mode", "ms-settings:gaming-gamemode", g::APPS, "gaming"),
+    ("For developers", "ms-settings:developers", g::TOOLS, "developer mode|sudo"),
+    ("About this PC", "ms-settings:about", g::INFO, "system info|specs|ram|cpu|device name"),
 ];
 
 pub fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
@@ -195,8 +217,13 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         }
     }
     let mut page_hits = vec![];
-    for (name, url, glyph) in PAGES {
-        if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
+    for (name, url, glyph, also) in PAGES {
+        let best = [tr(name), name]
+            .into_iter()
+            .filter_map(|t| search::score(q, t))
+            .chain(also.split('|').filter(|a| !a.is_empty()).filter_map(|a| search::score(q, a).map(|s| s - 10)))
+            .max();
+        if let Some(s) = best {
             page_hits.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
         }
     }
