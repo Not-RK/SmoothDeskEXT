@@ -1,5 +1,23 @@
 # Changes
 
+## 1.3.0
+
+### New
+
+- **Live synced lyrics:** the Music island now sings the current timed lyric line with a karaoke fill, with a small `title · artist` line above it. Hover or left-click the Music island to peek or pin a floating **Lyrics** sheet (cover, title, artist, play/pause, `LIVE LYRICS`, five centred lines around the current one, elapsed / total time, progress bar and pin hint); right-click opens the Music Hub. Works with YouTube Music lyrics and any Windows media session (SMTC) player (Spotify, browser, ...) via LRCLIB with LastWave Lyrics fallback, including `Finding lyrics.` and `No lyrics for this track` states. The Music Hub's **Lyrics** tab uses the same karaoke fill.
+- **Custom visualizer themes + 4 new styles:** 9 styles now (`Glow`, `Bars`, `Wave`, `Border`, `Rings`, `Mirror`, `Dots`, `Spark`, `Custom`). Custom JSON themes live in `%LOCALAPPDATA%\SmoothDeskEXT\visualizers\<name>.json` with layers (`rect`/`circle`/`ring`), live audio expressions (`b0..b4`), DPI-aware `behind` / on-top placement, invalid-theme warnings, auto-reload when the picker opens, Open folder / Reload buttons, and `docs/VISUALIZERS.md`.
+
+### Better
+
+- Custom visualizer themes are re-read every time the Custom theme picker opens; invalid themes are skipped with a clear reason instead of breaking the app.
+- README showcase now has six real SmoothDeskEXT feature GIF clips (Music Hub, Wallpaper panel, visualizer styles, live custom visualizer, vertical bar, custom visualizer settings) and an attributed upstream screenshots section linking to the original projects.
+- README explains synced lyrics in a `Synced lyrics - 1, 2, 3` section.
+- Settings -> About **What's new** cards now cover live lyrics and custom visualizer themes.
+
+### Fixed
+
+- Custom visualizer layers using audio bands (`b0..b4`) now compile (band keys mapped to `p.a..p.e`), and a failed custom build falls back to the built-in style instead of silently disappearing.
+
 ## 1.2.0
 
 ### New

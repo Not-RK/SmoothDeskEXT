@@ -779,8 +779,22 @@ fn rows(l: &mut List, p: Page) {
             if !st.permanent.fixed() {
                 l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
             }
-            l.section("What's new in 1.2.0");
-            let tips: [(&str, &str, &str, &str, Act); 7] = [
+            l.section("What's new in 1.3.0");
+            let tips: [(&str, &str, &str, &str, Act); 9] = [
+                (
+                    "Live synced lyrics",
+                    "Karaoke lyrics on the Music island + hover / left-click sheet - Bar > Music",
+                    "Play a track with timed lyrics: the Music island sings the current line. Hover or left-click it for the floating Lyrics sheet; right-click opens the Music Hub.",
+                    "Open Bar",
+                    Act::Open(What::Settings(Page::Bar)),
+                ),
+                (
+                    "Custom visualizer themes",
+                    "9 visualizer styles + your own JSON themes - Bar > Music",
+                    "Pick a style in Settings -> Bar -> Music. Choose Custom and select a JSON theme from the visualizers folder, or use Open folder / Reload.",
+                    "Open Bar",
+                    Act::Open(What::Settings(Page::Bar)),
+                ),
                 (
                     "Start menu folders (4×4)",
                     "Drag pinned apps together into folders · Start menu",
