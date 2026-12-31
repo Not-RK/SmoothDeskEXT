@@ -1694,7 +1694,7 @@ impl App {
         } else {
             keys::stop();
         }
-        let gestures = on && g.touchpad_gestures;
+        let gestures = on && g.touchpad_gestures.unwrap_or(self.st.permanent.active);
         os::touchpad::ENABLED.store(gestures, Relaxed);
         if gestures {
             os::touchpad::start(self.link.post(Msg::Gesture));

@@ -469,6 +469,10 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub brightness_hint: Option<f32>,
+    /// How long its line is right now, on the way there.
+    pub brightness_shown: f32,
+    /// The letter that was typed last: its field, its place at the end of the text, and a number of its own.
+    pub typed: Option<(Field, usize, u32)>,
     pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
 
@@ -625,6 +629,8 @@ impl State {
             code: None,
             shot: None,
             brightness_hint: None,
+            brightness_shown: 0.0,
+            typed: None,
             volume_until: None,
             tray: vec![],
             weather: None,

@@ -157,6 +157,17 @@ impl PartialEq for Drawn {
     }
 }
 
+/// The end of a text field with the letter that was just typed. It is not painted with the rest, but comes in by itself.
+#[derive(Clone, PartialEq)]
+pub struct Letter {
+    pub id: u32,
+    pub text: String,
+    /// Where it can be seen, and how far to the left of that the text begins.
+    pub at: Rect,
+    pub before: f32,
+    pub style: TextStyle,
+}
+
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
@@ -172,6 +183,7 @@ pub struct Out {
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
+    pub letter: Option<Letter>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
 }
@@ -365,13 +377,22 @@ impl<'a, 'p> Ui<'a, 'p> {
         };
         // Keep the caret in view.
         let shift = (caret - a.w + 4.0).max(0.0);
+        // The letter that was just typed is left to the compositor, which lets it slide in.
+        let new = self.st.typed.filter(|t| on && t.0 == f && shift == 0.0 && preedit.is_none() && marked.is_none() && t.1 + 1 == shown.chars().count());
+        let new = new.map(|(_, from, id)| (x(from), id));
         self.out.edits.push((f, rect(a.x - shift, a.y, a.w + shift, a.h), size));
         self.p.clip(a.inset(-1.0, 0.0));
         if let Some((l, r)) = marked.filter(|_| on) {
             self.p.fill(rect(a.x + l - shift, a.cy() - size * 0.75, r - l, size * 1.5), 4.0, self.c.accent.alpha(0.35));
         }
         if !shown.is_empty() {
-            self.text(&shown, rect(a.x - shift, a.y, a.w + shift + 1000.0, a.h), size, 400, self.c.text);
+            let all = rect(a.x - shift, a.y, a.w + shift + 1000.0, a.h);
+            if let Some((before, id)) = new {
+                self.p.unclip();
+                self.p.clip(rect(a.x - 1.0, a.y, before + 1.0, a.h));
+                self.out.letter = Some(Letter { id, text: shown.clone(), at: rect(a.x + before, a.y, caret - before + 2.0, a.h), before, style: Self::style(size, 400, self.c.text, Align::Left) });
+            }
+            self.text(&shown, all, size, 400, self.c.text);
         }
         if let Some((l, r)) = preedit {
             let y = a.cy() + size * 0.65;

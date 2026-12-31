@@ -1,7 +1,7 @@
 //! Native Windows Precision Touchpad multi-finger gesture reader via Raw Input HID.
 //! Runs on its own message-only window thread; costs zero CPU while the touchpad is idle.
 use crate::Post;
-use smooth_core::gesture::{Gesture, Recognizer};
+use smooth_core::gesture::{Frames, Gesture, Recognizer};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -103,7 +103,7 @@ impl DeviceCaps {
         Some(Self { preparsed, count_collection, contacts })
     }
 
-    unsafe fn parse_report(&self, report: &mut [u8]) -> Option<(u8, Vec<(f32, f32)>)> {
+    unsafe fn parse_report(&self, report: &mut [u8]) -> (usize, Vec<Option<(f32, f32)>>) {
         let pp = PHIDP_PREPARSED_DATA(self.preparsed.as_ptr() as _);
         let mut count_val = 0u32;
         let _ = HidP_GetUsageValue(HidP_Input, USAGE_PAGE_DIGITIZER, Some(self.count_collection), USAGE_CONTACT_COUNT, &mut count_val, pp, report);
@@ -115,6 +115,7 @@ impl DeviceCaps {
             let tip = HidP_GetUsages(HidP_Input, USAGE_PAGE_DIGITIZER, Some(c.collection), usages.as_mut_ptr(), &mut n, pp, report) == HIDP_STATUS_SUCCESS
                 && usages[..n as usize].contains(&USAGE_TIP_SWITCH);
             if !tip {
+                pts.push(None);
                 continue;
             }
             let (mut rx, mut ry) = (0u32, 0u32);
@@ -123,10 +124,12 @@ impl DeviceCaps {
             {
                 let nx = ((rx as i32 - c.min_x) as f32 / (c.max_x - c.min_x).max(1) as f32).clamp(0.0, 1.0);
                 let ny = ((ry as i32 - c.min_y) as f32 / (c.max_y - c.min_y).max(1) as f32).clamp(0.0, 1.0);
-                pts.push((nx, ny));
+                pts.push(Some((nx, ny)));
+            } else {
+                pts.push(None);
             }
         }
-        Some((count_val as u8, pts))
+        (count_val as usize, pts)
     }
 }
 
@@ -136,9 +139,7 @@ struct State {
     devices: HashMap<isize, Option<DeviceCaps>>,
     buf: Vec<u8>,
     recognizer: Recognizer,
-    /// Hybrid-mode frame accumulator: expected contacts for current frame and collected points.
-    expected: u8,
-    frame_pts: Vec<(f32, f32)>,
+    frames: Frames,
 }
 
 thread_local! {
@@ -187,27 +188,10 @@ unsafe fn handle_input(handle: HRAWINPUT) {
         let now = GetTickCount64();
         for i in 0..report_count {
             let report = std::slice::from_raw_parts_mut(base_ptr.add(i * report_size), report_size);
-            let Some((count, pts)) = caps.parse_report(report) else { continue };
-            if count > 0 {
-                st.expected = count;
-                st.frame_pts.clear();
-            }
-            st.frame_pts.extend(pts);
-            let ready = st.expected == 0 || st.frame_pts.len() >= st.expected as usize || count == 0 && st.frame_pts.is_empty();
-            if ready {
-                let n = st.frame_pts.len() as u8;
-                let (ax, ay) = if n > 0 {
-                    let (sx, sy) = st.frame_pts.iter().fold((0.0f32, 0.0f32), |a, p| (a.0 + p.0, a.1 + p.1));
-                    (sx / n as f32, sy / n as f32)
-                } else {
-                    (0.0, 0.0)
-                };
-                st.frame_pts.clear();
-                st.expected = 0;
-                if let Some(g) = st.recognizer.feed(n, ax, ay, now) {
-                    if let Some(post) = &st.post {
-                        post(g);
-                    }
+            let (count, places) = caps.parse_report(report);
+            if let Some(g) = st.frames.report(count, &places).and_then(|(n, x, y)| st.recognizer.feed(n, x, y, now)) {
+                if let Some(post) = &st.post {
+                    post(g);
                 }
             }
         }

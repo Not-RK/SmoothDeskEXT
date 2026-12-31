@@ -448,16 +448,21 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32
 /// The blinking line in a text field.
 pub struct Caret {
     pub visual: SpriteVisual,
+    at: Cell<Option<(f32, f32)>>,
 }
 impl Caret {
     pub fn new(gfx: &Gfx, col: Color) -> Result<Caret> {
         let visual = gfx.compositor.CreateSpriteVisual()?;
         visual.SetBrush(&gfx.compositor.CreateColorBrushWithColor(ui_color(col))?)?;
-        Ok(Caret { visual })
+        Ok(Caret { visual, at: Cell::new(None) })
     }
-    /// Every move starts the blink over, so it is always visible while typing.
-    pub fn place(&self, r: Rect) -> Result<()> {
-        self.visual.SetOffset(v3(r.x.round(), r.y.round()))?;
+    /// Every move starts the blink over, so it is always visible while typing. Along a line it glides.
+    pub fn place(&self, r: Rect, on: Option<Spring>) -> Result<()> {
+        let was = self.at.replace(Some((r.x.round(), r.y.round())));
+        let on = on.filter(|_| was.is_some_and(|w| w.1 == r.y.round() && w.0 != r.x.round()));
+        if was != self.at.get() {
+            glide(&self.visual, r.x.round(), r.y.round(), on)?;
+        }
         self.visual.SetSize(v2(r.w.max(1.0).round(), r.h.round()))?;
         let c = self.visual.Compositor()?;
         let a = c.CreateScalarKeyFrameAnimation()?;

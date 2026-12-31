@@ -102,9 +102,64 @@ impl Recognizer {
     }
 }
 
+/// Puts together what a touchpad reports. One with few places in a report spreads the fingers over several, of which
+/// only the first says how many there are. A finger that was just lifted is still counted, without touching.
+#[derive(Debug, Default)]
+pub struct Frames {
+    expected: usize,
+    seen: usize,
+    touching: Vec<(f32, f32)>,
+}
+impl Frames {
+    /// `places` are those of one report, `None` where nothing touches. Once all are there: how many fingers, and their middle.
+    pub fn report(&mut self, count: usize, places: &[Option<(f32, f32)>]) -> Option<(u8, f32, f32)> {
+        if count > 0 {
+            (self.expected, self.seen) = (count, 0);
+            self.touching.clear();
+        }
+        let of_these = (self.expected - self.seen).min(places.len());
+        self.touching.extend(places[..of_these].iter().flatten());
+        self.seen += of_these;
+        if self.seen < self.expected {
+            return None;
+        }
+        let n = self.touching.len();
+        let sum = self.touching.drain(..).fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
+        (self.expected, self.seen) = (0, 0);
+        Some(if n == 0 { (0, 0.0, 0.0) } else { (n as u8, sum.0 / n as f32, sum.1 / n as f32) })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lifted_fingers_end_a_gesture() {
+        let at = |x: f32| Some((x, 0.5));
+        // All in one report: the last one still counts three, none of which touches.
+        let mut f = Frames::default();
+        assert_eq!(f.report(3, &[at(0.4), at(0.5), at(0.6), None, None]).map(|r| r.0), Some(3));
+        assert_eq!(f.report(3, &[None, None, None, None, None]), Some((0, 0.0, 0.0)));
+        // One finger in each report.
+        let mut one = |r: &mut Recognizer, x: Option<f32>, now| {
+            let mut got = None;
+            for (n, count) in [3, 0, 0].into_iter().enumerate() {
+                if let Some((n, x, y)) = f.report(count, &[x.map(|x| (x + n as f32 * 0.05, 0.5))]) {
+                    got = got.or(r.feed(n, x, y, now));
+                }
+            }
+            got
+        };
+        let mut r = Recognizer::default();
+        // The second swipe is one too.
+        for start in [0, 1000] {
+            assert_eq!(one(&mut r, Some(0.3), start), None);
+            assert_eq!(one(&mut r, Some(0.5), start + 50), Some(Gesture::Swipe(3, Dir::Right)));
+            assert_eq!(one(&mut r, None, start + 90), None);
+        }
+        assert_eq!((one(&mut r, Some(0.3), 2000), one(&mut r, None, 2090)), (None, Some(Gesture::Tap(3))));
+    }
 
     #[test]
     fn three_finger_swipes_with_landing_ramp_fire_once() {

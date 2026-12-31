@@ -1003,7 +1003,10 @@ impl App {
         }
         let Some(f) = self.st.field else { return };
         self.show_focus(None);
-        self.st.drafts.entry(f).or_default().insert(c.encode_utf8(&mut [0; 4]));
+        let t = self.st.drafts.entry(f).or_default();
+        t.insert(c.encode_utf8(&mut [0; 4]));
+        let last = self.st.typed.map_or(0, |t| t.2);
+        self.st.typed = (t.caret == t.len()).then(|| (f, t.len() - 1, last.wrapping_add(1)));
         self.dirty |= topic::EDIT;
         self.edited(f);
     }
