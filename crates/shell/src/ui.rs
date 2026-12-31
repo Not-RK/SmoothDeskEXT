@@ -317,7 +317,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let q = r.h / 2.0;
         self.p.fill(r, q, self.c.track);
         let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
-        self.p.fill(fill, q, self.c.accent);
+        self.p.fill_part(fill, r, q, self.c.accent);
         if let Some(gl) = glyph {
             self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
         }

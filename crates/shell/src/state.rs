@@ -315,6 +315,8 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
+    /// Copy the program to the user's programs, and go on from there.
+    Install,
     /// Be the shell of Windows from the next sign-in on, or not any more.
     Permanent(bool),
     PermanentLater,
@@ -547,6 +549,8 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub autostart: bool,
+    /// This is the copy that `--install` made.
+    pub installed: bool,
     pub permanent: Permanent,
     pub own_zip: bool,
     /// Cleaning up (`None`), or the memory that gave.
@@ -699,6 +703,7 @@ impl State {
             monitor: 0,
             main: 0,
             autostart: false,
+            installed: false,
             permanent: Permanent::default(),
             own_zip: true,
             freed: None,

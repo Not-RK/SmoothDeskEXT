@@ -469,8 +469,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(side);
                 draw(f);
                 f.gap(side);
-                let r = f.since(from, 4.0);
->>>>>>> 0a706b9 (The bar can stand at the left and right edge, and one setting for the corners of everything)
+                let r = f.since(from, if f.down { 2.0 } else { 4.0 });
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
                     s.alt = Act::Open(What::Menu(alt));
@@ -484,7 +483,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
                     f.sky(sky_glyph(w.sky, w.day));
                     f.step(5.0);
-                    f.text(&degrees(st, w.temp), TEXT, 600, c.text);
+                    let says = degrees(st, w.temp);
+                    // The number stands in the middle, and its sign hangs beside it.
+                    f.text(&if f.down && !says.starts_with('-') { format!("\u{2009}{says}") } else { says }, TEXT, 600, c.text);
                 });
             }
             if !st.in_use.microphone.is_empty() || !st.in_use.camera.is_empty() {
@@ -521,7 +522,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let detail = if custom { time.clone() } else { smooth_core::i18n::long_date(day) + ", " + &time };
             chunk(f, tr("Date and time"), detail, Act::Toggle(What::Clock), &mut |f| {
                 if f.down {
-                    return lines(f, &st.bar_clock(""), &format!("{} {}", weekday_short(day.weekday()), day.d));
+                    return lines(f, &st.bar_clock(""), &[weekday_short(day.weekday()), &day.d.to_string()]);
                 }
                 if !custom {
                     f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
@@ -816,8 +817,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
-            // A little away from the mark below it, which is on the side of the edge.
-            let (dx, dy) = if edge.upright() { edge.inward(1.0) } else { (0.0, -1.0) };
+            // A little away from the mark below it. On an upright bar it stands in line with all the others, unless it is
+            // so large that it would lie on the mark.
+            let (dx, dy) = if edge.upright() { edge.inward((7.0 - (H - icon) / 2.0).max(0.0)) } else { (0.0, -1.0) };
             let icon = rect(r.cx() - icon / 2.0 + dx, r.cy() - icon / 2.0 + dy, icon, icon);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
@@ -1143,21 +1145,28 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
         _ => f.add(PILL_H, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent)),
     }
 }
-/// The clock of an upright bar: a line for the hours, the minutes and whatever else belongs to the time, and one for the date.
-fn lines(f: &mut Flow, time: &str, date: &str) {
+/// The clock of an upright bar: the hours close above the minutes, large and always with two figures, and then the rest.
+fn lines(f: &mut Flow, time: &str, date: &[&str]) {
     let c = f.c;
-    for (i, n) in time.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).enumerate() {
-        // The seconds are not as important.
-        if i < 2 {
-            f.text(n, 17.0, 600, c.text);
-        } else {
-            f.text(n, 12.0, 400, c.dim);
-        }
+    let (figures, rest) = clock_lines(time);
+    for n in &figures {
+        f.add(18.0, |ui, r| ui.center(n, r, 18.0, 600, c.text));
     }
-    let half: String = time.chars().filter(|c| c.is_alphabetic() || *c == '.').collect();
-    for part in [half.as_str(), date].into_iter().filter(|p| !p.is_empty()) {
+    for part in &rest {
         f.text(part, 11.0, 400, c.dim);
     }
+    f.gap(4.0);
+    for part in date {
+        f.text(part, 11.5, 400, c.dim);
+    }
+}
+
+/// `4:16:09 PM` → `04` and `16`, then `09` and `PM`.
+fn clock_lines(time: &str) -> (Vec<String>, Vec<String>) {
+    let mut figures: Vec<String> = time.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| format!("{n:0>2}")).collect();
+    let mut rest = figures.split_off(figures.len().min(2));
+    rest.extend(Some(time.chars().filter(|c| c.is_alphabetic()).collect::<String>()).filter(|h| !h.is_empty()));
+    (figures, rest)
 }
 
 /// `482913` → `482 913`.
@@ -1207,6 +1216,13 @@ mod tests {
         assert!(whole(&st, Island::ShowDesktop).is_none());
     }
 
+    #[test]
+    fn the_upright_clock_has_two_figures_in_a_line() {
+        for (time, first, then) in [("16:29", "16 29", ""), ("4:16 AM", "04 16", "AM"), ("4:16:09 PM", "04 16", "09 PM"), ("16.29", "16 29", "")] {
+            let (figures, rest) = super::clock_lines(time);
+            assert_eq!((figures.join(" ").as_str(), rest.join(" ").as_str()), (first, then));
+        }
+    }
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");

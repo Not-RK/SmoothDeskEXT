@@ -318,6 +318,13 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
         }
     }
+    /// A part of `whole`, with the corners that has.
+    pub fn fill_part(&self, a: Rect, whole: Rect, radius: f32, col: Color) {
+        let q = rounded(whole, radius).min(a.w / 2.0).min(a.h / 2.0);
+        if let Some(b) = self.brush(col) {
+            unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
+        }
+    }
     pub fn fill_gradient(&self, a: Rect, radius: f32, stops: &[(f32, Color)], horizontal: bool) {
         let q = rounded(a, radius).min(a.w / 2.0).min(a.h / 2.0);
         let end = if horizontal { (a.right(), a.y) } else { (a.x, a.bottom()) };

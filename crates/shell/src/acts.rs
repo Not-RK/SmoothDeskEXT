@@ -652,6 +652,13 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
+            // The shell itself runs from a place of its own.
+            Act::Install if self.st.permanent.fixed() => {}
+            Act::Install => {
+                if let Err(e) = crate::install::begin() {
+                    self.say(tr("That did not work"), &e.message());
+                }
+            }
             Act::Space(to) => {
                 crate::parts::set_space(to);
                 self.dirty |= topic::VIEW;

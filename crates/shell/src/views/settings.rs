@@ -377,6 +377,9 @@ fn rows(l: &mut List, p: Page) {
             if !p.fixed() {
                 l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             }
+            if !p.fixed() && !st.installed {
+                l.button(tr("Install Smooth Desktop"), tr("Copies it to your programs and adds it to Start and to Installed apps"), tr("Install"), Act::Install);
+            }
             l.switch(tr("Permanent mode"), if p.busy { tr("Windows asks for permission") } else { tr("Stops Explorer at sign-in to save RAM and CPU") }, p.on, Act::Permanent(!p.on));
             if p.fixed() {
                 l.note(tr("To recover Explorer, hold left Shift + left Ctrl at sign-in, or run rollback.bat from the Smooth folder in Program Files."));
@@ -564,11 +567,21 @@ fn rows(l: &mut List, p: Page) {
                     let neighbor = cfg.bar.order[to];
                     let act = Act::Set(Rc::new(move |c| {
                         if let (Some(a), Some(b)) = (c.bar.order.iter().position(|&i| i == island), c.bar.order.iter().position(|&i| i == neighbor)) {
+                            // One that leaves its corner stands in the row, where that shows.
+                            if island == Island::ShowDesktop && c.bar.desktop_at() != DesktopAt::Row {
+                                c.bar.show_desktop = Some(DesktopAt::Row);
+                            }
                             c.bar.order.swap(a, b);
                         }
                     }));
                     l.ui.button(r, Some(glyph), "", Kind::Normal, act).detail = format!("{} · {}", island_name(island), label);
                 }
+            }
+            if cfg.bar.order.contains(&Island::ShowDesktop) {
+                let (first, last) = if cfg.bar.edge.upright() { (tr("Top"), tr("Bottom")) } else { (tr("Left"), tr("Right")) };
+                let at = cfg.bar.desktop_at();
+                let to = |name: &str, x: DesktopAt| (name.to_string(), at == x, Act::Set(Rc::new(move |c| c.bar.show_desktop = Some(x))));
+                l.choose(tr("Show desktop"), tr("In the row, or in a corner of the screen"), &[to(first, DesktopAt::Start), to(tr("In the row"), DesktopAt::Row), to(last, DesktopAt::End)]);
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));

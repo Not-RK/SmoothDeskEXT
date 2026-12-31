@@ -68,6 +68,10 @@ pub fn panel_owner(w: &What) -> Option<Island> {
         _ => None,
     }
 }
+/// Beside an upright bar a panel comes out of what was clicked, as it does out of its island on one that lies.
+fn springs(st: &State, w: &What) -> bool {
+    st.cfg.bar.edge.upright() && (panel_owner(w).is_some() || matches!(w, What::Weather | What::Widget(_)))
+}
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Find)
 }
@@ -175,6 +179,8 @@ pub struct Overlay {
     carriers: Vec<(Island, Carrier)>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
+    /// What the panel beside an upright bar came out of, and goes back into.
+    origin: Option<Shape>,
     menu: Option<Surface>,
     tip: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
@@ -252,6 +258,7 @@ impl Overlay {
             carriers: vec![],
             pop: None,
             sheet: None,
+            origin: None,
             menu: None,
             tip: None,
             cargo: None,
@@ -649,6 +656,10 @@ impl Overlay {
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, sheet, middle), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         let mut opened = None;
         let lower: Vec<Rect> = self.bar.iter().map(|b| b.1.rect).chain(under).collect();
+        // One that changes into another goes back to where that belongs.
+        let origin = panel.as_ref().filter(|p| grown.is_none() && springs(st, &p.what)).map(|p| Shape { rect: px(p.from, self.scale), radius: p.from.w.min(p.from.h) / 2.0 * self.scale });
+        let back = self.origin.take();
+        self.origin = origin;
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
@@ -692,6 +703,7 @@ impl Overlay {
                     s.glass.wake(true)?;
                     if self.style.limited_host { s.glass.live_in(from, time)?; }
                     else if matches!(p.what, What::StartFolder(_)) { s.unfold(&cx, folder_icon, motion.popover())?; }
+                    else if springs(st, &p.what) { s.unfold(&cx, origin, motion.popover())?; }
                     else { s.glass.pop_in(from, time)?; }
                     // The line of the quick search opens to both sides.
                     if let Some(spring) = motion.panel().filter(|_| p.what == What::Find) {
@@ -711,6 +723,8 @@ impl Overlay {
                     }
                     if matches!(s.what, What::StartFolder(_)) {
                         s.fold(motion, folder_icon)?;
+                    } else if springs(st, &s.what) {
+                        s.fold(motion, back)?;
                     } else {
                         s.glass.pop_out(motion.popover().mul_f32(0.8))?;
                     }
@@ -895,11 +909,11 @@ impl Overlay {
     fn to_the_edge(&self, i: Island, r: Rect) -> Rect {
         let screen = (self.ctx.w, self.ctx.h);
         let (s, all) = (self.seat(r), self.edge.turn(screen).0);
-        let corner = i == Island::ShowDesktop && s.end() > all - layout::MARGIN - 1.0;
+        let (first, last) = (i == Island::ShowDesktop && s.at < layout::MARGIN + 1.0, i == Island::ShowDesktop && s.end() > all - layout::MARGIN - 1.0);
+        let (at, end) = (if first { 0.0 } else { s.at }, if last { all } else { s.end() });
         // A pill that lies on an upright bar is much deeper than the others.
         let half = if self.edge.upright() { s.deep.min(views::bar::PILL_H) } else { s.deep } / 2.0;
-        self.edge.place(screen, Seat { at: s.at, len: if corner { all - s.at } else { s.len }, off: 0.0, deep: s.off + half })
->>>>>>> 0a706b9 (The bar can stand at the left and right edge, and one setting for the corners of everything)
+        self.edge.place(screen, Seat { at, len: end - at, off: 0.0, deep: s.off + half })
     }
 
     /// The places whose list changed under its chrome since anyone asked.
