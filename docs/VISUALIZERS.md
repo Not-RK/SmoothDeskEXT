@@ -10,7 +10,20 @@ SmoothDeskEXT ships with 9 built-in visualizer styles (`Glow`, `Bars`, `Wave`, `
 4. Drop a `.json` theme file in the folder.
 5. Open the **Custom theme** dropdown and pick your theme. The folder is re-read every time the picker opens, and the **Reload** button re-reads it on demand.
 
-When the folder has no valid themes, SmoothDeskEXT writes `example-neon-rings.json` there for you.
+When the folder has no valid themes, SmoothDeskEXT writes `example-neon-rings.json` there for you (already placed above the bar so it is visible with `behind: true`).
+
+## Where themes live
+
+| What | Where |
+|---|---|
+| Theme files | `%LOCALAPPDATA%\SmoothDeskEXT\visualizers\<name>.json` |
+| Theme id | The file name without `.json` (stored in `config.toml` as `visualizer_custom`; renaming the file resets the selection to the first valid theme) |
+| Starter example | `example-neon-rings.json`, written automatically only when the folder has no valid themes |
+| Config keys (`config.toml` `[bar]`) | `visualizer = true`, `visualizer_style = "custom"`, `visualizer_custom = "<file stem>"` |
+| In-app controls | **Settings -> Bar -> Music**: visualizer toggle, **Visualizer style** dropdown, **Custom theme** dropdown, **Open folder**, **Reload** |
+| Invalid theme warnings | Red row in the **Custom theme** dropdown + `Skipped N invalid theme(s) - ...` note under **Custom** in Settings |
+
+Re-read behaviour: opening the **Custom theme** dropdown re-scans the folder automatically (and bumps `viz_version` so the overlay rebuilds), the **Reload** button re-scans on demand, and the folder is also scanned at startup and when opening it. Invalid files are skipped with a warning; valid themes still load.
 
 ## Coordinate system and visibility (read first)
 
@@ -202,9 +215,32 @@ A theme that fails validation is skipped with a warning instead of breaking the 
 
 A file is rejected when it is empty, is not valid JSON, has a colour that is not `#rrggbb`, or has an invalid layer expression (for example an unknown variable). Fix the file and reopen the picker (or click **Reload**); the warning disappears once it loads.
 
+## How it works (repository map for contributors / AI agents)
+
+| File | Responsibility |
+|---|---|
+| `crates/core/src/visualizer.rs` | Theme schema (`CustomViz`, `VizLayer`, `VizBase`, `VizShape`), `EXAMPLE_JSON`, `scan()` / `list()` / `load()` / `ensure_example()`, validation (`load_file`, `repair`), and the sandboxed `compile_expr()` expression compiler. Unit tests cover parsing, validation and band-key compilation. |
+| `crates/core/src/config.rs` | `VisualizerStyle` enum (`Glow`, `Bars`, `Wave`, `Border`, `Rings`, `Mirror`, `Dots`, `Spark`, `Custom`) and `Bar.visualizer`, `Bar.visualizer_style`, `Bar.visualizer_custom`. |
+| `crates/compose/src/parts.rs` | `BarViz::new()` / `BarViz::custom()` / `BarViz::build()`: built-in modes `0..=7` and custom layer rendering (`rect`, `circle`, `ring`) with `CompositionPropertySet` band keys `BAR = a..e`, `set()` level smoothing, and `color()` updates. |
+| `crates/shell/src/state.rs` | `State.custom_vizs`, `State.custom_viz_errors`, `State.viz_version`, `reload_custom_vizs()`, `active_custom_viz()`; `Act::VizReload` / `Act::VizOpenFolder`; `Menu::VizStyle` / `Menu::VizCustom`. |
+| `crates/shell/src/acts.rs` | Handles `Act::VizReload` / `Act::VizOpenFolder`; opening `Menu::VizCustom` auto-reloads themes and bumps `viz_version`. |
+| `crates/shell/src/overlay.rs` | Maps `VisualizerStyle` to modes, builds `BarViz::custom()` or `BarViz::new()`, rebuilds when `(mode, custom id, viz_version, pill bounds)` changes, honours `behind`, and falls back to the built-in base style if a custom build fails. |
+| `crates/shell/src/views/settings.rs` | **Settings -> Bar -> Music**: toggle, **Visualizer style** dropdown, **Custom theme** dropdown, **Open folder**, **Reload**, and the `Skipped N invalid theme(s)` note. |
+| `crates/shell/src/views/menu.rs` | `Menu::VizStyle` (9 styles) and `Menu::VizCustom` (theme list by display `name`, red invalid-theme summary row, **Open folder**, **Reload**). Labels are plain literals (not `tr("...")`). |
+| `docs/VISUALIZERS.md` | This user + contributor guide (schema, geometry, examples, AI prompt, troubleshooting, repo map). |
+
+Key gotchas when changing visualizer code:
+
+- Custom expressions use the user-facing names `b0..b4`, but `compile_expr()` must emit `p.a..p.e` because `BarViz` stores/animated the five bands under the `BAR` keys `a..e`. If those names drift apart, custom layers using audio bands fail to build and the theme renders nothing (covered by `band_names_compile_to_property_set_keys`).
+- `x`/`y` are the shape's top-left corner, and `behind: true` places the visual under the pill glass, so layers centred on `cy` are hidden. See [Coordinate system and visibility](#coordinate-system-and-visibility-read-first).
+- Invalid theme files never abort the scan: `scan()` returns `(valid themes, issues)` and the UI reports the skipped files.
+- Keep new UI strings in `settings.rs` / `menu.rs` as plain string literals unless they are added to `crates/core/src/i18n.rs` (see the translation integrity test in `AGENTS.md`).
+- To add a built-in style: extend `VisualizerStyle` (`config.rs`), `VizBase` + `mode()` (`visualizer.rs`), the `overlay.rs` mapping, the labels in `views/settings.rs` and `views/menu.rs`, the `BarViz::build()` match arm (`parts.rs`), and this doc.
+
 ## Troubleshooting
 
-- **Theme not listed**: make sure the file ends in `.json` and has no syntax errors (a trailing comma is not allowed in JSON). Reopen the **Custom theme** dropdown.
-- **Nothing shows on the taskbar**: the visualizer only runs while music is playing and while the bar is visible (a window covering the bar hides it).
+- **Theme not listed**: make sure the file ends in `.json` and has no syntax errors (a trailing comma is not allowed in JSON). Reopen the **Custom theme** dropdown (it auto-reloads) or click **Reload**.
+- **Nothing shows on the taskbar**: the visualizer only runs while music is playing and while the bar is visible (a window covering the bar hides it). Also make sure the running exe is a build that includes the custom visualizer fix (band keys `p.a..p.e`).
 - **Theme loaded but nothing visible**: with `behind: true` the theme is drawn under the taskbar pills, so layers placed around `cy` (inside the pill row) are covered by the pill glass. For a bottom bar, draw above the pills with `top - ...` (for example `"y": "top - 6 * scale - (3 + 22 * b0) * scale"`); for a top bar, draw below them with `bottom + ...`. Alternatively set `"behind": false` to draw on top of the pills.
 - **Theme looks dim**: `behind: true` draws under the pills; set it to `false` to draw on top.
+- **Custom theme shows the built-in base instead**: the custom build failed at runtime and the overlay fell back to the theme's `base` style; check for expressions the validator accepted but DirectComposition rejects, and report the theme.
