@@ -279,6 +279,8 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
+        // No music engine exists yet, so any leftover temporary cookie export is from a past run.
+        crate::music::sweep_stale_cookie_exports();
         let cfg = Config::load(&file("config.toml"));
         let look = util::system_look();
         win::register()?;
@@ -3161,6 +3163,7 @@ impl App {
         self.st.yt_home = None;
         self.st.yt_results.clear();
         self.reset_yt();
+        crate::music::sweep_stale_cookie_exports();
         self.yt_clear_playback();
         self.dirty |= topic::MEDIA | topic::VIEW | topic::ICONS;
         self.say("YouTube Music", "Service stopped");

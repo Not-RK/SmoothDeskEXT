@@ -614,7 +614,7 @@ fn rows(l: &mut List, p: Page) {
                                 None => "Loading library counts…".to_string(),
                             };
                             l.button("YouTube Music library", &stats, "Sign out", Act::YtSignOut);
-                            l.note("Cookies stay on this PC in %LOCALAPPDATA%\\SmoothDeskEXT and are only sent to YouTube.");
+                            l.note("Sign-in cookies stay on this PC, encrypted for your Windows account (%LOCALAPPDATA%\\lastwave\\secrets), and are only sent to YouTube Music. Temporary browser cookie exports are deleted right after reading.");
                         }
                         None => {
                             l.button("Sign in with Google", "Uses the Google account already signed in to your browser. Cookies are read locally and stay on this PC.", "Sign in", Act::YtSignIn);

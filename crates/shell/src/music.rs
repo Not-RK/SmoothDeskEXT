@@ -441,6 +441,34 @@ pub fn sign_in_from_browser(link: Link, browser_name: Option<String>, seq: u64, 
     });
 }
 
+/// Removes temporary browser cookie exports that an earlier run left behind (for example after a
+/// crash or a forced exit), so no browser cookie dump stays on disk. Only files older than three
+/// minutes are touched: a yt-dlp cookie export times out after 120 s, so an export in progress is
+/// never removed. Call this only while the music engine is not playing (startup, service close).
+pub fn sweep_stale_cookie_exports() {
+    const EXPORT_GRACE: std::time::Duration = std::time::Duration::from_secs(180);
+    let Ok(paths) = Paths::resolve() else { return };
+    let secret = paths.ytmusic_cookies();
+    let Some(dir) = secret.file().parent() else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with("browser-export-") && name.ends_with(".txt")) {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > EXPORT_GRACE);
+        if stale {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Ends `mpv` and `yt-dlp` child processes this program started that are still alive after the
 /// engine went down, so "Close YouTube Music service" leaves nothing running in the background.
 pub fn kill_child_tools() {
