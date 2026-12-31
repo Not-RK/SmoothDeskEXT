@@ -92,6 +92,9 @@ impl App {
                 if matches!(w, What::Settings(Page::Home | Page::Bar)) && self.st.music_deps.is_none() {
                     crate::jobs::check_music_deps(&self.link);
                 }
+                if matches!(w, What::Settings(Page::Bar)) {
+                    self.yt_fetch_account(false);
+                }
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
@@ -495,8 +498,11 @@ impl App {
             Act::MusicInstall => crate::jobs::install_music_deps(&self.link),
             Act::BarMusicExpand => {
                 self.st.bar_music_open ^= true;
-                if self.st.bar_music_open && self.st.music_deps.is_none() {
-                    crate::jobs::check_music_deps(&self.link);
+                if self.st.bar_music_open {
+                    if self.st.music_deps.is_none() {
+                        crate::jobs::check_music_deps(&self.link);
+                    }
+                    self.yt_fetch_account(false);
                 }
                 self.dirty |= topic::VIEW;
             }
@@ -553,17 +559,69 @@ impl App {
                 if let Some(yt) = &self.yt {
                     yt.stop();
                 }
-                self.st.yt_playing = false;
-                self.st.yt_loading = false;
-                self.st.yt_track = None;
-                self.st.yt_cover = None;
-                self.st.yt_position_ms = 0;
-                self.st.yt_duration_ms = 0;
-                self.st.yt_queue_uris.clear();
-                self.st.yt_queue.clear();
-                self.st.yt_lyrics = None;
-                self.st.yt_lyrics_uri.clear();
-                self.st.yt_lyrics_pending = false;
+                self.yt_clear_playback();
+                self.dirty |= topic::MEDIA | topic::VIEW;
+            }
+            Act::SeekTo(sec) => self.seek_to_secs(sec),
+            Act::LyricsPrev => {
+                let yt = self.st.yt_track.is_some();
+                let smtc = !yt && self.st.track.is_some();
+                let now = if yt { self.st.yt_now_ms() as f64 / 1000.0 } else { self.st.track.as_ref().map_or(0.0, |t| t.now()) };
+                if (yt || smtc) && now > 3.0 {
+                    self.seek_to_secs(0.0);
+                } else if yt {
+                    if let Some(yt) = self.ensure_yt() {
+                        yt.previous();
+                    }
+                } else if smtc {
+                    let _ = self.to.media.send(smooth_platform::media::Cmd::Prev);
+                }
+            }
+            Act::LyricsPin => {
+                self.st.lyrics_pinned ^= true;
+                if self.st.lyrics_pinned {
+                    // A peek leaves with the pointer; pinning keeps the sheet open.
+                    self.soft = false;
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::YtSignIn => {
+                let opened = lastwave_ytmusic::auth::open_sign_in();
+                let browser = lastwave_ytmusic::auth::default_browser().or_else(|| lastwave_ytmusic::auth::browsers().into_iter().next());
+                self.st.yt_auth = Some(if opened {
+                    YtAuth::Browser(browser.map(|b| b.name).unwrap_or_else(|| "your browser".into()))
+                } else {
+                    YtAuth::Failed("Couldn't open a browser for YouTube sign-in.".into())
+                });
+                self.dirty |= topic::VIEW;
+            }
+            Act::YtSignInContinue => {
+                let name = match &self.st.yt_auth {
+                    Some(YtAuth::Browser(n)) => Some(n.clone()),
+                    _ => None,
+                };
+                self.st.yt_auth = Some(YtAuth::Working("Reading the browser's YouTube cookies…".into()));
+                self.dirty |= topic::VIEW;
+                crate::music::sign_in_from_browser(self.link.clone(), name);
+            }
+            Act::YtSignInPick(i) => {
+                if let Some(YtAuth::Choose { pick, .. }) = self.st.yt_auth.take() {
+                    let _ = pick.send(i);
+                    self.st.yt_auth = Some(YtAuth::Working("Checking the chosen Google account…".into()));
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::YtAuthCancel => {
+                self.st.yt_auth = None;
+                self.dirty |= topic::VIEW;
+            }
+            Act::YtSignOut => {
+                self.st.yt_auth = Some(YtAuth::Working("Signing out…".into()));
+                self.dirty |= topic::VIEW;
+                crate::music::sign_out(self.link.clone());
+            }
+            Act::YtRefresh => {
+                self.yt_refresh();
                 self.dirty |= topic::MEDIA | topic::VIEW;
             }
             Act::YtQueue(uri) => {
@@ -578,17 +636,23 @@ impl App {
             }
             Act::YtTab(tab) => {
                 self.st.yt_tab = tab;
-                if tab == MusicTab::Lyrics {
-                    self.yt_fetch_current_lyrics();
-                    self.want_lyrics();
+                match tab {
+                    MusicTab::Home => self.yt_fetch_home(false),
+                    MusicTab::Lyrics => {
+                        self.yt_fetch_current_lyrics();
+                        self.want_lyrics();
+                    }
+                    _ => {}
                 }
                 self.dirty |= topic::MEDIA | topic::VIEW;
             }
             Act::YtLyrics => {
-                self.st.yt_tab = if self.st.yt_tab == MusicTab::Lyrics { MusicTab::Results } else { MusicTab::Lyrics };
+                self.st.yt_tab = if self.st.yt_tab == MusicTab::Lyrics { MusicTab::Home } else { MusicTab::Lyrics };
                 if self.st.yt_tab == MusicTab::Lyrics {
                     self.yt_fetch_current_lyrics();
                     self.want_lyrics();
+                } else {
+                    self.yt_fetch_home(false);
                 }
                 self.dirty |= topic::MEDIA | topic::VIEW;
             }
@@ -896,6 +960,35 @@ impl App {
         self.unsaved.own = true;
         self.after(Tick::Save, 500);
         self.dirty |= topic::AGENDA;
+    }
+
+    /// Moves what is playing to `sec` seconds: YouTube Music through its player, anything else
+    /// through the Windows media session (or SmoothMusic's own).
+    pub(crate) fn seek_to_secs(&mut self, sec: f64) {
+        let sec = sec.max(0.0);
+        if self.st.yt_track.is_some() {
+            let dur = self.st.yt_duration_ms;
+            let ms = ((sec * 1000.0).round() as u32).min(if dur > 0 { dur } else { u32::MAX });
+            self.st.yt_position_ms = ms;
+            self.st.yt_pos_at = Instant::now();
+            if let Some(yt) = self.ensure_yt() {
+                yt.seek(ms);
+            }
+            self.dirty |= topic::MEDIA;
+        } else if let Some(t) = &mut self.st.track {
+            if !t.can_seek {
+                return;
+            }
+            t.position = if t.duration > 0.0 { sec.min(t.duration) } else { sec };
+            t.at = Instant::now();
+            let (pos, app) = (t.position, t.app.clone());
+            if app == "SmoothMusic" {
+                crate::jobs::music_seek(pos);
+            } else {
+                let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(pos));
+            }
+            self.dirty |= topic::MEDIA;
+        }
     }
 
     /// Change what is pinned in Start. From the first change on it has pins of its own.

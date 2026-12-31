@@ -2204,6 +2204,8 @@ impl App {
             What::Music => {
                 self.set_field(Some(Field::Music));
                 self.ensure_yt();
+                self.yt_fetch_account(false);
+                self.yt_fetch_home(false);
                 if self.st.yt_tab == MusicTab::Lyrics {
                     self.want_lyrics();
                     self.yt_fetch_current_lyrics();
@@ -2251,13 +2253,16 @@ impl App {
                 self.sort_top();
                 self.later(Tick::Stats, 0);
             }
-            What::Settings(_) => {
+            What::Settings(page) => {
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::ClockFormat, &c.general.clock_format), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.own_zip = crate::parts::own_zip();
+                if *page == Page::Bar {
+                    self.yt_fetch_account(false);
+                }
             }
             _ => {}
         }
@@ -2904,6 +2909,11 @@ impl App {
                     let cover_url = track.cover_url_large.clone().or_else(|| track.cover_url.clone());
                     let new_cover = self.st.yt_cover.as_ref().is_none_or(|(u, _, _)| u != &uri);
                     self.st.yt_duration_ms = track.duration_ms;
+                    // Keep what played this session for the Home panel's song list.
+                    let row = track.to_track();
+                    self.st.yt_recent.retain(|t| t.uri != row.uri);
+                    self.st.yt_recent.insert(0, row);
+                    self.st.yt_recent.truncate(6);
                     self.st.yt_track = Some(track);
                     self.st.yt_loading = false;
                     self.st.yt_error = None;
@@ -3014,13 +3024,158 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            YtMsg::Home { result } => {
+                self.st.yt_home_loading = false;
+                match result {
+                    Ok(home) => {
+                        self.st.yt_home = Some(home);
+                        self.st.yt_error = None;
+                    }
+                    Err(e) => self.st.yt_error = Some(format!("Home didn't load: {e}")),
+                }
+                self.dirty |= topic::MEDIA | topic::VIEW | topic::ICONS;
+            }
+            YtMsg::Account { result } => {
+                match result {
+                    Ok(user) => {
+                        self.st.yt_user = user;
+                        if self.st.yt_user.is_some() {
+                            if let Some(yt) = &self.yt {
+                                yt.fetch_library();
+                            }
+                        } else {
+                            self.st.yt_library = None;
+                        }
+                    }
+                    Err(_) => {
+                        // A stale or unreadable sign-in just leaves the account card signed out.
+                        self.st.yt_user = None;
+                        self.st.yt_library = None;
+                    }
+                }
+                self.dirty |= topic::MEDIA | topic::VIEW;
+            }
+            YtMsg::Library { result } => {
+                if let Ok(lib) = result {
+                    self.st.yt_library = lib;
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            YtMsg::Auth(crate::music::YtAuthMsg::Choose { accounts, pick }) => {
+                self.st.yt_auth = Some(YtAuth::Choose { accounts, pick });
+                self.dirty |= topic::VIEW;
+            }
+            YtMsg::Auth(crate::music::YtAuthMsg::Done(result)) => {
+                match result {
+                    Ok(user) => {
+                        self.st.yt_user = Some(user);
+                        self.st.yt_account_checked = true;
+                        self.st.yt_library = None;
+                        self.st.yt_home = None;
+                        self.st.yt_home_loading = false;
+                        self.st.yt_error = None;
+                        self.st.yt_auth = None;
+                        // Cookies changed on disk: the engine is made again so every client and
+                        // the player read the new sign-in, and playback starts clean.
+                        self.reset_yt();
+                        self.yt_clear_playback();
+                        self.yt_fetch_account(true);
+                        self.yt_fetch_home(true);
+                        self.say("YouTube Music", "Signed in");
+                    }
+                    Err(e) => self.st.yt_auth = Some(YtAuth::Failed(e)),
+                }
+                self.dirty |= topic::MEDIA | topic::VIEW | topic::ICONS;
+            }
+            YtMsg::SignedOut(result) => {
+                match result {
+                    Ok(()) => {
+                        self.reset_yt();
+                        self.yt_clear_playback();
+                        self.st.yt_user = None;
+                        self.st.yt_library = None;
+                        self.st.yt_home = None;
+                        self.st.yt_home_loading = false;
+                        self.st.yt_recent.clear();
+                        self.st.yt_auth = None;
+                        self.st.yt_account_checked = true;
+                        self.yt_fetch_account(true);
+                        self.yt_fetch_home(true);
+                        self.say("YouTube Music", "Signed out");
+                    }
+                    Err(e) => self.st.yt_auth = Some(YtAuth::Failed(format!("Couldn't sign out: {e}"))),
+                }
+                self.dirty |= topic::MEDIA | topic::VIEW | topic::ICONS;
+            }
             YtMsg::Error(e) => {
                 self.st.yt_loading = false;
                 self.st.yt_searching = false;
+                self.st.yt_home_loading = false;
                 self.st.yt_error = Some(e);
                 self.dirty |= topic::MEDIA | topic::VIEW;
             }
         }
+    }
+
+    /// Shuts the YouTube Music engine down (it is made again on the next call to `ensure_yt`).
+    fn reset_yt(&mut self) {
+        if let Some(yt) = self.yt.take() {
+            yt.shutdown();
+        }
+    }
+
+    /// Clears what the interface shows of YouTube Music playback.
+    pub(crate) fn yt_clear_playback(&mut self) {
+        self.st.yt_playing = false;
+        self.st.yt_loading = false;
+        self.st.yt_track = None;
+        self.st.yt_cover = None;
+        self.st.yt_position_ms = 0;
+        self.st.yt_duration_ms = 0;
+        self.st.yt_queue_uris.clear();
+        self.st.yt_queue.clear();
+        self.st.yt_lyrics = None;
+        self.st.yt_lyrics_uri.clear();
+        self.st.yt_lyrics_pending = false;
+    }
+
+    /// Loads YouTube Music's Home feed for the Quick dial grid (again when `force`).
+    pub(crate) fn yt_fetch_home(&mut self, force: bool) {
+        if self.st.yt_home_loading || (!force && self.st.yt_home.is_some()) {
+            return;
+        }
+        if self.ensure_yt().is_none() {
+            return;
+        }
+        self.st.yt_home_loading = true;
+        self.st.yt_error = None;
+        if let Some(yt) = &self.yt {
+            yt.fetch_home();
+        }
+        self.dirty |= topic::MEDIA | topic::VIEW;
+    }
+
+    /// Looks up who the saved sign-in belongs to and, when signed in, the library counts.
+    pub(crate) fn yt_fetch_account(&mut self, force: bool) {
+        if self.st.yt_account_checked && !force {
+            return;
+        }
+        if self.ensure_yt().is_none() {
+            return;
+        }
+        self.st.yt_account_checked = true;
+        if let Some(yt) = &self.yt {
+            yt.fetch_account();
+        }
+    }
+
+    /// Re-reads the account, library counts and Home feed (the "Re-sync" button).
+    pub(crate) fn yt_refresh(&mut self) {
+        self.st.yt_home = None;
+        self.st.yt_library = None;
+        self.st.yt_auth = None;
+        self.yt_fetch_account(true);
+        self.yt_fetch_home(true);
     }
 }
 

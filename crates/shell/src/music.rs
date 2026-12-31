@@ -6,6 +6,7 @@
 use crate::jobs::{self, Link, Msg};
 use lastwave_core::{
     catalog::Track,
+    home::Home,
     lyrics::{Lyrics, LyricsQuery},
     paths::Paths,
     player::PlayerEvent,
@@ -19,6 +20,43 @@ use std::sync::{
 };
 use tokio::sync::mpsc;
 
+/// The signed-in YouTube Music account as the interface shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct YtUser {
+    pub name: String,
+    pub email: Option<String>,
+    pub handle: Option<String>,
+}
+
+impl YtUser {
+    /// First letter of the name, for the avatar circle.
+    pub fn initial(&self) -> String {
+        self.name
+            .trim()
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .and_then(|c| c.to_uppercase().next())
+            .map(String::from)
+            .unwrap_or_else(|| "Y".into())
+    }
+}
+
+/// Counts of the signed-in account's library, for Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct YtLibrary {
+    pub liked: u32,
+    pub playlists: usize,
+    pub albums: usize,
+    pub artists: usize,
+}
+
+/// Messages of the background browser-cookie sign-in.
+pub enum YtAuthMsg {
+    /// Several Google accounts are signed in to the browser; pick one by index.
+    Choose { accounts: Vec<(String, String)>, pick: std::sync::mpsc::Sender<usize> },
+    Done(Result<YtUser, String>),
+}
+
 /// Messages sent from the background LastWave runtime to the shell UI thread.
 pub enum YtMsg {
     Event(PlayerEvent),
@@ -26,6 +64,11 @@ pub enum YtMsg {
     QueueTracks { tracks: Result<Vec<Track>, String> },
     Lyrics { uri: String, lyrics: Result<Option<Lyrics>, String> },
     Cover { uri: String, pixels: Option<Pixels> },
+    Home { result: Result<Home, String> },
+    Account { result: Result<Option<YtUser>, String> },
+    Library { result: Result<Option<YtLibrary>, String> },
+    Auth(YtAuthMsg),
+    SignedOut(Result<(), String>),
     Error(String),
 }
 
@@ -235,4 +278,137 @@ impl YtEngine {
             link.send(Msg::Yt(YtMsg::Cover { uri, pixels }));
         });
     }
+
+    /// YouTube Music's Home feed for the Quick dial grid.
+    pub fn fetch_home(&self) {
+        let client = self.client.clone();
+        let link = self.link.clone();
+        self.rt.spawn(async move {
+            let result = client.home(None).await.map_err(|e| format!("{e}"));
+            link.send(Msg::Yt(YtMsg::Home { result }));
+        });
+    }
+
+    /// Who the saved sign-in belongs to; `None` when signed out.
+    pub fn fetch_account(&self) {
+        let client = self.client.clone();
+        let link = self.link.clone();
+        self.rt.spawn(async move {
+            let result = if !client.signed_in() {
+                Ok(None)
+            } else {
+                client
+                    .account()
+                    .await
+                    .map(|a| a.map(|a| YtUser { name: a.name, email: a.email, handle: a.handle }))
+                    .map_err(|e| format!("{e}"))
+            };
+            link.send(Msg::Yt(YtMsg::Account { result }));
+        });
+    }
+
+    /// Liked songs, playlists, albums and artists of the signed-in account.
+    pub fn fetch_library(&self) {
+        let client = self.client.clone();
+        let link = self.link.clone();
+        self.rt.spawn(async move {
+            if !client.signed_in() {
+                link.send(Msg::Yt(YtMsg::Library { result: Ok(None) }));
+                return;
+            }
+            let result: Result<Option<YtLibrary>, String> = async {
+                let liked = client.liked_count().await.map_err(|e| format!("{e}"))?;
+                let playlists = client.library_playlists().await.map(|v| v.len()).unwrap_or(0);
+                let albums = client.saved_albums().await.map(|v| v.len()).unwrap_or(0);
+                let artists = client.followed_artists().await.map(|v| v.len()).unwrap_or(0);
+                Ok(Some(YtLibrary { liked, playlists, albums, artists }))
+            }
+            .await;
+            link.send(Msg::Yt(YtMsg::Library { result }));
+        });
+    }
+}
+
+/// Reads the YouTube cookies of `browser_name` (the default browser when given none) in the
+/// background, asks YouTube which accounts they belong to, lets the user pick when the browser
+/// has several signed in, checks the chosen one and saves it in place of the old sign-in.
+pub fn sign_in_from_browser(link: Link, browser_name: Option<String>) {
+    os::util::thread("yt-signin", move || {
+        let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => {
+                link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Done(Err(format!("Failed to start sign-in: {e}"))))));
+                return;
+            }
+        };
+        let send = |result: Result<YtUser, String>| {
+            link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Done(result))));
+        };
+        rt.block_on(async {
+            let paths = match Paths::resolve() {
+                Ok(p) => p,
+                Err(e) => return send(Err(format!("Couldn't find the data folder: {e}"))),
+            };
+            let mut browser = browser_name
+                .and_then(|name| lastwave_ytmusic::auth::browsers().into_iter().find(|b| b.name == name))
+                .or_else(lastwave_ytmusic::auth::default_browser)
+                .or_else(|| lastwave_ytmusic::auth::browsers().into_iter().next());
+            let Some(browser) = browser.as_mut() else {
+                return send(Err("No supported browser profile was found on this PC.".into()));
+            };
+            let name = browser.name.clone();
+            let signin = match lastwave_ytmusic::auth::from_browser(&paths, browser).await {
+                Ok(Some(s)) => s,
+                Ok(None) => {
+                    return send(Err(format!("{name} isn't signed in to YouTube. Sign in at music.youtube.com in {name}, then try again.")));
+                }
+                Err(e) => return send(Err(format!("Couldn't read {name}'s cookies: {e}"))),
+            };
+            let accounts = match signin.accounts().await {
+                Ok(a) if !a.is_empty() => a,
+                Ok(_) => return send(Err("YouTube didn't list a Google account for that browser.".into())),
+                Err(e) => return send(Err(format!("YouTube didn't accept the browser cookies: {e}"))),
+            };
+            let chosen = if accounts.len() == 1 {
+                0
+            } else {
+                let (tx, rx) = std::sync::mpsc::channel::<usize>();
+                let labels: Vec<(String, String)> =
+                    accounts.iter().map(|a| (a.name.clone(), a.email.clone().or_else(|| a.handle.clone()).unwrap_or_default())).collect();
+                link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Choose { accounts: labels, pick: tx })));
+                match rx.recv_timeout(std::time::Duration::from_secs(180)) {
+                    Ok(i) if i < accounts.len() => i,
+                    // Canceled or timed out: leave the old sign-in alone.
+                    _ => return,
+                }
+            };
+            if accounts.len() > 1 {
+                signin.choose(&accounts[chosen]);
+            }
+            let account = accounts[chosen].clone();
+            let user = match signin.check().await {
+                Ok(u) => YtUser {
+                    name: if account.name.trim().is_empty() { u.name } else { account.name.clone() },
+                    email: account.email.clone(),
+                    handle: account.handle.clone(),
+                },
+                Err(e) => return send(Err(format!("YouTube didn't accept that account: {e}"))),
+            };
+            match signin.save(&paths) {
+                Ok(()) => send(Ok(user)),
+                Err(e) => send(Err(format!("Couldn't save the sign-in: {e}"))),
+            }
+        });
+    });
+}
+
+/// Forgets the saved YouTube Music cookies in the background.
+pub fn sign_out(link: Link) {
+    os::util::thread("yt-signout", move || {
+        let result = match Paths::resolve() {
+            Ok(paths) => lastwave_ytmusic::auth::sign_out(&paths).map_err(|e| format!("{e}")),
+            Err(e) => Err(format!("{e}")),
+        };
+        link.send(Msg::Yt(YtMsg::SignedOut(result)));
+    });
 }

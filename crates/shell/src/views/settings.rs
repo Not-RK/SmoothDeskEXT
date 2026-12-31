@@ -538,6 +538,25 @@ fn rows(l: &mut List, p: Page) {
                 if island_on {
                     l.toggle("Hide Music island when idle", "Shows the Music island only while media is playing", cfg.bar.hide_idle_music, |c| c.bar.hide_idle_music ^= true);
                 }
+                l.choose(
+                    "Music pill size",
+                    "Dynamic hugs the current lyric or title; Fixed keeps one steady width",
+                    &[
+                        ("Dynamic".to_string(), !cfg.bar.pill_fixed, Act::Set(Rc::new(|c| c.bar.pill_fixed = false))),
+                        ("Fixed".to_string(), cfg.bar.pill_fixed, Act::Set(Rc::new(|c| c.bar.pill_fixed = true))),
+                    ],
+                );
+                if cfg.bar.pill_fixed {
+                    if let Some(q) = l.row("Fixed pill width", "Width of the music island's text block on the bar", 250.0) {
+                        let w = cfg.bar.pill_fixed_w;
+                        let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+                        let range = Bar::PILL_W_MAX - Bar::PILL_W_MIN;
+                        l.ui.slider(slider, (w - Bar::PILL_W_MIN) / range, None, "Fixed pill width", Slide::PillWidth);
+                        let color = l.ui.c.text;
+                        l.ui.right(&format!("{} px", w.round() as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+                    }
+                }
+                l.toggle("Show live lyric on pill", "Sing the current synced line on the music island while a song plays", cfg.bar.lyrics_on_pill, |c| c.bar.lyrics_on_pill ^= true);
                 l.toggle("Music visualizer", "Shows around the taskbar only while music is playing", cfg.bar.visualizer, |c| c.bar.visualizer ^= true);
                 if cfg.bar.visualizer {
                     let style = match cfg.bar.visualizer_style {
@@ -564,6 +583,44 @@ fn rows(l: &mut List, p: Page) {
                             l.note(&format!("Skipped {} invalid theme(s) - {}{}", st.custom_viz_errors.len(), shown.join("; "), suffix));
                         }
                     }
+                }
+                l.section("YouTube Music account");
+                match &st.yt_auth {
+                    Some(YtAuth::Browser(browser)) => {
+                        l.note(&format!("Sign in at music.youtube.com in {browser} (or add the account you want), then click Continue."));
+                        l.button("Sign in with Google", &format!("Waits for {browser}'s YouTube cookies; they stay on this PC"), "Continue", Act::YtSignInContinue);
+                        l.button("Sign-in page", "Opened in your default browser", "Cancel", Act::YtAuthCancel);
+                    }
+                    Some(YtAuth::Working(step)) => {
+                        l.note(step);
+                    }
+                    Some(YtAuth::Choose { accounts, .. }) => {
+                        l.note("Several Google accounts are signed in to this browser. Pick the one to use:");
+                        for (i, (name, email)) in accounts.iter().enumerate() {
+                            l.button(name, email, "Use", Act::YtSignInPick(i));
+                        }
+                        l.button("Another account", "Leave the saved sign-in as it is", "Cancel", Act::YtAuthCancel);
+                    }
+                    Some(YtAuth::Failed(err)) => {
+                        l.note(&format!("Sign-in didn't finish: {err}"));
+                        l.button("Sign in with Google", "Open YouTube's sign-in page again and retry", "Try again", Act::YtSignIn);
+                        l.button("Google account", "Dismiss this message", "Dismiss", Act::YtAuthCancel);
+                    }
+                    None => match &st.yt_user {
+                        Some(u) => {
+                            let who = u.email.clone().or_else(|| u.handle.clone()).unwrap_or_else(|| "Google account".into());
+                            l.button(&format!("Signed in as {}", u.name), &who, "Re-sync", Act::YtRefresh);
+                            let stats = match &st.yt_library {
+                                Some(lib) => format!("{} liked songs  ·  {} playlists  ·  {} albums  ·  {} artists", lib.liked, lib.playlists, lib.albums, lib.artists),
+                                None => "Loading library counts…".to_string(),
+                            };
+                            l.button("YouTube Music library", &stats, "Sign out", Act::YtSignOut);
+                            l.note("Cookies stay on this PC in %LOCALAPPDATA%\\SmoothDeskEXT and are only sent to YouTube.");
+                        }
+                        None => {
+                            l.button("Sign in with Google", "Uses the Google account already signed in to your browser. Cookies are read locally and stay on this PC.", "Sign in", Act::YtSignIn);
+                        }
+                    },
                 }
                 let status_sub = match st.music_deps {
                     Some((true, true)) => "yt-dlp: Installed  •  mpv: Installed (Ready)".to_string(),

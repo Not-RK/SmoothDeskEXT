@@ -13,9 +13,9 @@ use std::rc::Rc;
 
 /// The lyric sheet, about as wide as the music island at its widest.
 pub const W: f32 = 396.0;
-/// With a header, five lines around the one being sung, and a footer.
-pub const H: f32 = 282.0;
-const H_MIN: f32 = 200.0;
+/// With a header, the mini-player and its seek bar, five lines around the one being sung, and a footer.
+pub const H: f32 = 322.0;
+const H_MIN: f32 = 220.0;
 
 pub fn size(_st: &State, ctx: Ctx) -> (f32, f32) {
     (W, H.min(ctx.h - 120.0).max(H_MIN))
@@ -180,6 +180,8 @@ struct Meta<'a> {
     yt: bool,
     playing: bool,
     has_track: bool,
+    can_prev: bool,
+    can_next: bool,
 }
 
 fn meta(st: &State) -> Meta<'_> {
@@ -192,6 +194,8 @@ fn meta(st: &State) -> Meta<'_> {
             yt: true,
             playing: st.yt_playing,
             has_track: true,
+            can_prev: true,
+            can_next: true,
         };
     }
     if let Some(t) = &st.track {
@@ -203,9 +207,24 @@ fn meta(st: &State) -> Meta<'_> {
             yt: false,
             playing: t.playing,
             has_track: true,
+            can_prev: t.can_prev,
+            can_next: t.can_next,
         };
     }
-    Meta { title: "Nothing playing", artist: String::new(), cover: None, app: None, yt: false, playing: false, has_track: false }
+    Meta { title: "Nothing playing", artist: String::new(), cover: None, app: None, yt: false, playing: false, has_track: false, can_prev: false, can_next: false }
+}
+
+/// Position and length of the current track in seconds, whether there is one, and whether its
+/// position can be moved (a slider, a clicked line).
+fn clock(st: &State) -> (f64, f64, bool, bool) {
+    if st.yt_track.is_some() {
+        let dur = st.yt_duration_ms as f64 / 1000.0;
+        return (st.yt_now_ms() as f64 / 1000.0, dur, true, dur > 0.0);
+    }
+    match &st.track {
+        Some(t) => (t.now(), t.duration, true, t.can_seek && t.duration > 0.0),
+        None => (0.0, 0.0, false, false),
+    }
 }
 
 fn pill_label(ui: &Ui, r: Rect, text: &str, size: f32, color: Color) {
@@ -214,14 +233,15 @@ fn pill_label(ui: &Ui, r: Rect, text: &str, size: f32, color: Color) {
     ui.center(text, r, size, 700, color);
 }
 
-/// The sheet above the music island: cover, title, play, `LIVE LYRICS`, the lines around the one
-/// being sung and the track's progress.
+/// The sheet above the music island: cover, title, pin toggle, `LIVE LYRICS`, the mini-player
+/// (previous, play/pause, next, seek bar), the lines around the one being sung and a footer.
 pub fn draw(ui: &mut Ui) {
+    use smooth_platform::media::Cmd;
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(16.0, 14.0);
     let m = meta(st);
 
-    // Header: cover, title and artist, pinned chip, play, live chip.
+    // Header: cover, title and artist, pin toggle, live chip.
     let mut head = a.cut_top(34.0);
     let cov = head.cut_left(34.0);
     match m.cover {
@@ -242,53 +262,89 @@ pub fn draw(ui: &mut Ui) {
     let lr = rect(head.right() - lw, head.cy() - 10.0, lw, 20.0);
     pill_label(ui, lr, live, 8.5, c.accent);
     let mut edge = lr.x;
-    if m.has_track {
-        edge -= 8.0;
-        let pr = rect(edge - 28.0, head.cy() - 14.0, 28.0, 28.0);
-        ui.p.fill(pr, 14.0, c.text.alpha(0.07));
-        ui.p.stroke(pr, 14.0, 1.0, c.text.alpha(0.14));
-        ui.sign(if m.playing { g::PAUSE } else { g::PLAY }, pr, 12.0, c.text);
-        let act = if m.yt { Act::YtToggle } else { Act::Media(smooth_platform::media::Cmd::Toggle) };
-        ui.spot(pr, if m.playing { "Pause" } else { "Play" }, 14.0, act);
-        edge -= 28.0;
-    }
+    edge -= 8.0;
+    let pin_r = rect(edge - 28.0, head.cy() - 14.0, 28.0, 28.0);
     if st.lyrics_pinned {
-        edge -= 8.0;
-        let pt = "PINNED";
-        let pw = ui.p.measure(pt, 9.0, 700) + 14.0;
-        let pr = rect(edge - pw, head.cy() - 9.0, pw, 18.0);
-        pill_label(ui, pr, pt, 9.0, c.accent);
-        edge -= pw;
+        ui.p.fill(pin_r, 14.0, c.accent);
+        ui.sign(g::PIN, pin_r, 12.0, c.on_accent);
+    } else {
+        ui.p.fill(pin_r, 14.0, c.text.alpha(0.07));
+        ui.p.stroke(pin_r, 14.0, 1.0, c.text.alpha(0.14));
+        ui.sign(g::PIN, pin_r, 12.0, c.dim);
     }
+    let pin_label = if st.lyrics_pinned { "Unpin the lyric sheet" } else { "Pin the lyric sheet" };
+    ui.spot(pin_r, pin_label, 14.0, Act::LyricsPin).role = Role::Toggle(st.lyrics_pinned);
+    edge -= 28.0;
+
     let tw = (edge - 8.0 - head.x).max(24.0);
     ui.text(m.title, rect(head.x, head.y + 2.0, tw, 17.0), 13.0, 600, c.text);
     ui.text(&m.artist, rect(head.x, head.y + 19.0, tw, 14.0), 11.0, 400, c.dim);
 
-    a.cut_top(12.0);
-    let foot = a.cut_bottom(34.0);
-    a.cut_bottom(10.0);
-    draw_lines(ui, a, st);
+    a.cut_top(10.0);
+    // Mini-player: previous (restart when past 3 s), play/pause, next and a seekable progress bar.
+    let (pos, dur, _has, can_seek) = clock(st);
+    let mut row = a.cut_top(32.0);
+    if m.has_track {
+        let pr = rect(row.x, row.cy() - 14.0, 28.0, 28.0);
+        if m.yt || m.can_prev {
+            let act = if m.yt { Act::LyricsPrev } else { Act::Media(Cmd::Prev) };
+            ui.icon_button(pr, g::PREV, "Previous", act);
+        } else {
+            ui.sign(g::PREV, pr.center(15.0, 15.0), 15.0, c.faint);
+        }
+        let ppr = rect(pr.right() + 6.0, row.cy() - 16.0, 34.0, 32.0);
+        ui.p.fill(ppr, 16.0, c.accent.alpha(0.16));
+        ui.sign(if m.playing { g::PAUSE } else { g::PLAY }, ppr, 14.0, c.accent);
+        let pp_label = if m.playing { "Pause" } else { "Play" };
+        let pp_act = if m.yt { Act::YtToggle } else { Act::Media(Cmd::Toggle) };
+        ui.spot(ppr, pp_label, 16.0, pp_act);
+        let nr = rect(ppr.right() + 6.0, row.cy() - 14.0, 28.0, 28.0);
+        if m.yt || m.can_next {
+            let act = if m.yt { Act::YtNext } else { Act::Media(Cmd::Next) };
+            ui.icon_button(nr, g::NEXT, "Next", act);
+        } else {
+            ui.sign(g::NEXT, nr.center(15.0, 15.0), 15.0, c.faint);
+        }
 
-    // Footer: time, progress, and how to pin the sheet.
-    ui.p.fill(rect(foot.x, foot.y, foot.w, 1.0), 0.5, c.text.alpha(0.08));
-    let fr = rect(foot.x, foot.y + 10.0, foot.w, 24.0);
-    let (pos, dur) = now(st).as_ref().map_or((0.0, 0.0), |n| (n.now, n.duration));
-    let time = if dur > 0.0 { format!("{} / {}", fmt_time(pos), fmt_time(dur)) } else { fmt_time(pos) };
-    let time_w = ui.p.measure(&time, 10.5, 400).ceil() + 2.0;
-    ui.text(&time, rect(fr.x, fr.y, time_w, fr.h), 10.5, 400, c.dim);
-    let hint = if st.lyrics_pinned { "pinned" } else { "click pill to pin" };
-    let hint_w = ui.p.measure(hint, 10.5, 400).ceil() + 2.0;
-    ui.right(hint, rect(fr.right() - hint_w, fr.y, hint_w, fr.h), 10.5, 400, c.dim);
-    let bar = rect(fr.x + time_w + 10.0, fr.cy() - 1.5, (fr.right() - hint_w - 10.0 - (fr.x + time_w + 10.0)).max(10.0), 3.0);
-    ui.p.fill(bar, 1.5, c.text.alpha(0.10));
-    let v = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
-    if v > 0.0 {
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(3.0).min(bar.w), bar.h), 1.5, c.accent);
+        // Elapsed / total and the progress bar; dragging or clicking it moves the track.
+        let side = 36.0;
+        let left_r = rect(nr.right() + 12.0, row.y, side, row.h);
+        let right_r = rect(row.right() - side, row.y, side, row.h);
+        ui.text(&fmt_time(pos), left_r, 10.5, 400, c.dim);
+        ui.right(&fmt_time(dur), right_r, 10.5, 400, c.dim);
+        let tr = rect(left_r.right() + 6.0, row.cy() - 10.0, (right_r.x - 6.0 - (left_r.right() + 6.0)).max(24.0), 20.0);
+        let bar = rect(tr.x, tr.cy() - 2.0, tr.w, 4.0);
+        ui.p.fill(bar, 2.0, c.text.alpha(0.10));
+        let v = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
+        if v > 0.0 {
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(3.0).min(bar.w), bar.h), 2.0, c.accent);
+        }
+        if can_seek {
+            ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.0, c.accent.mix(c.text, 0.25));
+            let s = ui.spot(tr, "Seek", 8.0, Act::Slide(Slide::Seek));
+            s.role = Role::Slider;
+            s.value = v;
+            s.glow = None;
+        }
+    }
+
+    a.cut_top(8.0);
+    let foot = a.cut_bottom(20.0);
+    a.cut_bottom(6.0);
+    draw_lines(ui, a, st, can_seek);
+
+    // Footer: how to keep the sheet, and where the music comes from.
+    let hint = if st.lyrics_pinned { "Pinned - click the pin to let go" } else { "Click the pill to pin" };
+    ui.text(hint, rect(foot.x + 2.0, foot.y, foot.w * 0.62, foot.h), 10.5, 400, c.dim);
+    let source = if m.yt { "YouTube Music".to_string() } else { m.app.unwrap_or("").to_string() };
+    if !source.is_empty() {
+        ui.right(&source, rect(foot.x + foot.w * 0.62, foot.y, foot.w * 0.38 - 2.0, foot.h), 10.5, 400, c.faint);
     }
 }
 
 /// Five rows around the current line: two behind, the one being sung with its karaoke fill, two ahead.
-fn draw_lines(ui: &mut Ui, area: Rect, st: &State) {
+/// Timed rows can be clicked to move the track to where the line starts.
+fn draw_lines(ui: &mut Ui, area: Rect, st: &State, can_seek: bool) {
     let c = ui.c;
     let Some(at) = now(st) else {
         if st.yt_loading {
@@ -331,9 +387,15 @@ fn draw_lines(ui: &mut Ui, area: Rect, st: &State) {
             if j < 0 || j >= n as isize {
                 continue;
             }
-            let Some(text) = lines.text(j as usize) else { continue };
+            let idx = j as usize;
+            let Some(text) = lines.text(idx) else { continue };
+            if can_seek && !text.trim().is_empty() {
+                let start = lines.start(idx);
+                let label = format!("Jump to line: {text}");
+                ui.spot(r, &label, 8.0, Act::SeekTo(start)).detail = fmt_time(start);
+            }
             if off == 0 {
-                karaoke(ui, text, r, size, weight, c.text.alpha(0.30), c.text, at.progress(j as usize));
+                karaoke(ui, text, r, size, weight, c.text.alpha(0.30), c.text, at.progress(idx));
             } else {
                 let col = if off.abs() == 1 { c.text.alpha(0.46) } else { c.text.alpha(0.24) };
                 let t = in_row(ui, text, r, size, weight);

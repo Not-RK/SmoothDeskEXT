@@ -728,14 +728,16 @@ pub fn music_island(f: &mut Flow, st: &State, title: &str, artist: &str, app: Op
     });
     f.gap(8.0);
     // While a song with timed lyrics plays, the island sings its current line instead of its title.
-    let lyric = if playing { crate::views::lyrics::now(st).and_then(|n| n.current()) } else { None };
+    // The text block hugs its content (Dynamic) or keeps the configured steady width (Fixed).
+    let bar_cfg = &st.cfg.bar;
+    let lyric = if playing && bar_cfg.lyrics_on_pill { crate::views::lyrics::now(st).and_then(|n| n.current()) } else { None };
     let (shown, mini) = if let Some(cur) = &lyric {
         let mini = if artist.is_empty() { title.to_string() } else { format!("{title} · {artist}") };
         let w = f.sh.measure(&mini, 9.5, 500, None).0.max(f.sh.measure(cur.text.trim(), 12.0, 650, None).0).ceil() + 2.0;
-        (w.clamp(96.0, 260.0), Some(mini))
+        (bar_cfg.music_pill_width(w, 96.0, 260.0), Some(mini))
     } else {
         let w = f.sh.measure(title, 12.5, 600, None).0.max(f.sh.measure(artist, 11.0, 400, None).0).ceil() + 2.0;
-        (w.clamp(56.0, 190.0), None)
+        (bar_cfg.music_pill_width(w, 56.0, 190.0), None)
     };
     f.add(shown, |ui, r| {
         if let (Some(cur), Some(mini)) = (&lyric, &mini) {

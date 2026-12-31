@@ -141,6 +141,7 @@ pub enum Field {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MusicTab {
     #[default]
+    Home,
     Results,
     Queue,
     Lyrics,
@@ -181,6 +182,18 @@ pub enum Slide {
     IconSize,
     WorkAreaGap,
     EdgeGap,
+    PillWidth,
+}
+
+/// Steps of the YouTube Music browser-cookie sign-in shown in Settings.
+pub enum YtAuth {
+    /// Browser sign-in page opened in this browser; waiting for Continue.
+    Browser(String),
+    /// Background work: reading cookies, listing accounts or checking the chosen one.
+    Working(String),
+    /// Several Google accounts were found in the browser; waiting for a pick.
+    Choose { accounts: Vec<(String, String)>, pick: std::sync::mpsc::Sender<usize> },
+    Failed(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,6 +322,19 @@ pub enum Act {
     YtSkipTo(String),
     YtTab(MusicTab),
     YtLyrics,
+    /// Jump the current track to this many seconds (lyric row or sheet seek bar).
+    SeekTo(f64),
+    /// Restart the track when it is past a few seconds, else go to the previous song.
+    LyricsPrev,
+    /// Pin or unpin the lyric sheet from its header chip.
+    LyricsPin,
+    /// Browser-cookie sign-in steps for Settings -> Bar -> Music -> YouTube Music account.
+    YtSignIn,
+    YtSignInContinue,
+    YtSignInPick(usize),
+    YtAuthCancel,
+    YtSignOut,
+    YtRefresh,
     /// Clicking the music island: pin the lyric sheet that was only being pointed at, or let it go.
     LyricsPeek,
     Ocr,
@@ -546,6 +572,19 @@ pub struct State {
     pub yt_loading: bool,
     pub yt_searching: bool,
     pub yt_error: Option<String>,
+    /// YouTube Music Home feed (Quick dial shortcuts and shelves).
+    pub yt_home: Option<lastwave_core::home::Home>,
+    pub yt_home_loading: bool,
+    /// Songs played this session, newest first, for the Home panel's Recent songs.
+    pub yt_recent: Vec<lastwave_core::catalog::Track>,
+    /// Signed-in YouTube Music account, when there is one.
+    pub yt_user: Option<crate::music::YtUser>,
+    /// Whether the saved sign-in has been looked up this session.
+    pub yt_account_checked: bool,
+    /// Library counts of the signed-in account.
+    pub yt_library: Option<crate::music::YtLibrary>,
+    /// Browser-cookie sign-in in progress or waiting for the user.
+    pub yt_auth: Option<YtAuth>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -696,7 +735,7 @@ impl State {
             custom_viz_errors: vec![],
             viz_version: 0,
             about_tip: None,
-            yt_tab: MusicTab::Results,
+            yt_tab: MusicTab::Home,
             yt_results: vec![],
             yt_track: None,
             yt_cover: None,
@@ -712,6 +751,13 @@ impl State {
             yt_loading: false,
             yt_searching: false,
             yt_error: None,
+            yt_home: None,
+            yt_home_loading: false,
+            yt_recent: vec![],
+            yt_user: None,
+            yt_account_checked: false,
+            yt_library: None,
+            yt_auth: None,
             recent: vec![],
             timer: None,
             tab: Tab::Stash,

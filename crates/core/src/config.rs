@@ -238,6 +238,12 @@ pub struct Bar {
     pub labels: bool,
     pub hide_idle_pill: bool,
     pub hide_idle_music: bool,
+    /// Music island keeps one steady width instead of hugging the current lyric or title.
+    pub pill_fixed: bool,
+    /// Width of the music island in fixed mode, in interface units.
+    pub pill_fixed_w: f32,
+    /// The music island sings the current timed lyric line while a song plays.
+    pub lyrics_on_pill: bool,
     pub visualizer: bool,
     pub visualizer_style: VisualizerStyle,
     /// File stem (without `.json`) of the active custom visualizer theme in `%LOCALAPPDATA%\SmoothDeskEXT\visualizers\`.
@@ -277,7 +283,20 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const PILL_W_MIN: f32 = 150.0;
+    pub const PILL_W_MAX: f32 = 260.0;
     pub const GAP_MAX: u8 = 32;
+
+    /// Width of the music island's text block: `measured` clamped to its own range in dynamic
+    /// mode, or the chosen steady width in fixed mode.
+    pub fn music_pill_width(&self, measured: f32, dynamic_min: f32, dynamic_max: f32) -> f32 {
+        if self.pill_fixed {
+            let w = if self.pill_fixed_w.is_finite() { self.pill_fixed_w } else { 248.0 };
+            w.clamp(Self::PILL_W_MIN, Self::PILL_W_MAX)
+        } else {
+            measured.clamp(dynamic_min, dynamic_max)
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -418,6 +437,9 @@ impl Default for Bar {
             labels: true,
             hide_idle_pill: false,
             hide_idle_music: false,
+            pill_fixed: false,
+            pill_fixed_w: 248.0,
+            lyrics_on_pill: true,
             visualizer: false,
             visualizer_style: VisualizerStyle::Glow,
             visualizer_custom: String::new(),
@@ -534,6 +556,7 @@ impl Config {
         self.bar.work_area_gap = self.bar.work_area_gap.min(Bar::GAP_MAX);
         self.bar.edge_gap = self.bar.edge_gap.min(Bar::GAP_MAX);
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.bar.pill_fixed_w = if self.bar.pill_fixed_w.is_finite() { self.bar.pill_fixed_w.clamp(Bar::PILL_W_MIN, Bar::PILL_W_MAX).round() } else { 248.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -565,6 +588,28 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn music_pill_dynamic_hugs_text_and_fixed_keeps_its_width() {
+        let mut b = Bar::default();
+        assert!(!b.pill_fixed && b.lyrics_on_pill);
+        assert_eq!(b.music_pill_width(120.0, 56.0, 190.0), 120.0);
+        assert_eq!(b.music_pill_width(20.0, 56.0, 190.0), 56.0);
+        assert_eq!(b.music_pill_width(400.0, 96.0, 260.0), 260.0);
+        b.pill_fixed = true;
+        assert_eq!(b.music_pill_width(20.0, 56.0, 190.0), 248.0);
+        b.pill_fixed_w = 999.0;
+        assert_eq!(b.music_pill_width(20.0, 56.0, 190.0), Bar::PILL_W_MAX);
+        b.pill_fixed_w = 10.0;
+        assert_eq!(b.music_pill_width(20.0, 56.0, 190.0), Bar::PILL_W_MIN);
+        let c = Config::parse("[bar]\npill_fixed = true\npill_fixed_w = 180.0\nlyrics_on_pill = false\n");
+        assert!(c.bar.pill_fixed && !c.bar.lyrics_on_pill);
+        assert_eq!(c.bar.pill_fixed_w, 180.0);
+        assert_eq!(Config::parse("[bar]\npill_fixed = true\npill_fixed_w = 9999.0").bar.pill_fixed_w, Bar::PILL_W_MAX);
+        assert_eq!(Config::parse("[bar]\npill_fixed = true\npill_fixed_w = \"wide\"").bar.pill_fixed_w, 248.0);
+        assert!(Config::parse("[bar]\npill_fixed = false").bar.lyrics_on_pill);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
     #[test]
