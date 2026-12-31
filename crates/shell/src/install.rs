@@ -74,6 +74,13 @@ pub fn set_autostart(on: bool) -> Done {
         task::remove(APP)
     }
 }
+/// The same with the rights of an administrator, after a question of Windows. A task that was made with them, as when
+/// Permanent mode ended or the program was once started that way, does not let its own user take it away.
+pub fn end_autostart_as_admin() -> bool {
+    let Some(name) = task::full_name(APP) else { return false };
+    let _ = crate::permanent::elevated(&folder("SystemRoot", r"System32\schtasks.exe"), &format!("/Delete /TN \"{name}\" /F"));
+    !autostart()
+}
 fn unlist() {
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     util::reg_delete(HKEY_CURRENT_USER, RUN, APP);

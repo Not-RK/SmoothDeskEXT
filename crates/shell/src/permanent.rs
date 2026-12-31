@@ -449,7 +449,7 @@ pub fn clean() {
 /// Asks Windows for the permission and has it done. Waits for the answer.
 pub fn ask(on: bool) -> Outcome {
     let line = if on { format!("{ON} {}", user().unwrap_or_default()) } else { OFF.to_string() };
-    match elevated(&line) {
+    match std::env::current_exe().map_err(Error::from).and_then(|me| elevated(&me, &line)) {
         Ok(0) => Outcome::Done,
         Ok(2) => Outcome::Other,
         Ok(3) => Outcome::Account,
@@ -458,10 +458,11 @@ pub fn ask(on: bool) -> Outcome {
         Err(_) => Outcome::Failed,
     }
 }
-fn elevated(line: &str) -> Result<u32> {
+/// Runs a program with the rights of an administrator, once Windows has asked, and tells how it ended.
+pub fn elevated(exe: &Path, line: &str) -> Result<u32> {
     use windows::Win32::System::Threading::*;
     use windows::Win32::UI::Shell::*;
-    let exe = HSTRING::from(std::env::current_exe()?.as_os_str());
+    let exe = HSTRING::from(exe.as_os_str());
     let args = HSTRING::from(line);
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);

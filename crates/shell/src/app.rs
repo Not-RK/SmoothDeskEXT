@@ -1257,6 +1257,13 @@ impl App {
             }
             Msg::Swapped(Ok(())) => self.quit(),
             Msg::Permanent(done) => self.permanent_done(done),
+            Msg::Autostart(ended) => {
+                st.autostart = !ended;
+                self.dirty |= topic::VIEW;
+                if !ended {
+                    self.say(tr("Start with Windows"), tr("That did not work"));
+                }
+            }
             Msg::Swapped(Err(e)) => {
                 st.update = Stage::Failed(e);
                 self.dirty |= topic::VIEW;

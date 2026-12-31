@@ -32,6 +32,8 @@ pub enum Msg {
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Told(String, bool),
+    /// Whether an administrator could end the start with Windows.
+    Autostart(bool),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats),

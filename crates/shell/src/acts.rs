@@ -640,7 +640,13 @@ impl App {
             }
             Act::Autostart(_) if self.st.permanent.fixed() => {}
             Act::Autostart(on) => {
-                if let Err(e) = crate::install::set_autostart(on) {
+                let done = crate::install::set_autostart(on);
+                if done.is_err() && !on {
+                    let link = self.link.clone();
+                    util::thread("autostart", move || {
+                        link.send(crate::jobs::Msg::Autostart(crate::install::end_autostart_as_admin()));
+                    });
+                } else if let Err(e) = done {
                     self.say(tr("That did not work"), &e.message());
                 }
                 self.st.autostart = crate::install::autostart();

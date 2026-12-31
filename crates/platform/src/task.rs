@@ -32,6 +32,10 @@ fn connect() -> Result<(ITaskService, ITaskFolder)> {
     }
 }
 
+/// What the task of this user is called in the list of all.
+pub fn full_name(name: &str) -> Option<String> {
+    title(name).ok().map(|t| t.to_string())
+}
 /// Is there such a task, and is it switched on?
 pub fn on(name: &str) -> bool {
     let look = || unsafe { connect()?.1.GetTask(&title(name)?)?.Enabled() };
