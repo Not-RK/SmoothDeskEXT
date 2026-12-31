@@ -41,7 +41,7 @@
   - **Batch 3 (`feat/upstream-sync-b3` merged to `main`, CI `52941811218` green):** Precision Touchpad 3/4-Finger Gestures (`touchpad.rs`, `gesture.rs`), Mac-style Quick Look Spacebar tap/hold (`b4948f0`), Vertical/Upright Left & Right Bar placement (`0a706b9`, `e225c76`), 1.0.8 Polish (Permanent-mode startup toggle fix `a9de164`, typed-letter fade-in `8225ffa`, panel & rounded-corner glass shadows `761adfc`/`a28dec2`), 1.5s Instant Notification Polling (`notify.rs`), and interactive **What's new** guide cards in `Settings → About` (`Act::AboutTip`, `st.about_tip`).
   - **v1.2.0 Release Fixes (`3a83c70`, `4cccf55`, `b946a68`):** Fixed `Grab::Start` drag routing in `input.rs:125` so Start 4×4 drag-and-drop folders work, expanded About What's new to 7 cards, bumped `1.2.0` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`).
 - **Carry-Forward Plan (`feat/custom-visualizers`):**
-  1. **Committed on `feat/custom-visualizers` (`1482401`, `2d1444c`, `5d34d0f`, `385d294`):**
+  1. **Committed on `feat/custom-visualizers` (`1482401`, `2d1444c`, `5d34d0f`, `385d294`, `d51ddc1`):**
      - `crates/core/src/visualizer.rs`: `VizBase` (`Glow`, `Bars`, `Wave`, `Border`, `Rings`, `Mirror`, `Dots`, `Spark`), `VizShape` (`Rect`, `Circle`, `Ring`), `VizLayer`, `CustomViz`, `EXAMPLE_JSON`, `list()`, `load()`, `ensure_example()`, and sandboxed `compile_expr()` (supports `b0..b4`, `i`, `n`, `left`, `right`, `top`, `bottom`, `cx`, `cy`, `span`, `scale`, `Abs`, `Min`, `Max`, `Clamp`, `Sin`, `Cos`, `Sqrt`, `Pow`, `Floor`, `Ceil`, `Round`).
      - `crates/core/src/config.rs`: `VisualizerStyle` extended with `Rings, Mirror, Dots, Spark, Custom` + `Bar.visualizer_custom: String`.
      - `crates/compose/Cargo.toml` + `crates/compose/src/parts.rs`: `BarViz::custom()` + `BarViz::build()` supporting modes `0..=7` and custom `layers` with dynamic `color()` updates.
@@ -52,9 +52,11 @@
   2. **Verification done:**
      - CI `ci.yml` run `52953455202` **green** on `2d1444c` and run `52957379040` **green** on `385d294` (`397 passed; 0 failed; 5 ignored` + all auxiliary test binaries ok; `scan_keeps_valid_themes_and_reports_invalid_files ... ok`).
      - Dev artifact `artifact.yml` run `52954075096` green on `2d1444c`; run `52958199806` **green** on `385d294` (`SmoothDeskEXT-dev` id `18327166631`, 7.43 MB, retention 7 days, expires 2027-01-07).
+     - CI `ci.yml` run `52961880387` **green** on `d51ddc1` (`150 passed` core incl. `two_layer_sunset_rings_theme_parses ... ok`, `397 passed; 0 failed; 5 ignored` shell); dev artifact `artifact.yml` run `52961884875` **green** on `d51ddc1` (`SmoothDeskEXT-dev` id `18328334215`, 7.43 MB, expires 2027-01-07).
      - Sample themes written to user's `%LOCALAPPDATA%\SmoothDeskEXT\visualizers`: `sample-mirror-bars.json`, `sample-pulse-dots.json`, `sample-sunset-rings.json`; invalid test files `broken-empty.json`, `broken-json.json`, `broken-expr.json`, `broken-color.json` (delete after testing warnings).
+     - **Auto-reload (`d51ddc1`):** opening `Menu::VizCustom` now calls `State::reload_custom_vizs()` and bumps `viz_version`, so edits to JSON themes show up in the picker without clicking Reload; unit test `two_layer_sunset_rings_theme_parses` covers the 2-layer `Sunset Rings` theme (`barbar.json`). User's `barbar.json` was verified valid JSON on disk; the earlier "invalid JSON" note came from stale app state before the file was fixed.
   3. **Remaining for next agent:**
-     - Wait for user to test dev artifact from run `52958199806` (new styles, custom themes, Reload, invalid-theme warning note + menu row).
+     - Wait for user to test dev artifact from run `52961884875` (`d51ddc1`): new styles, custom themes, invalid-theme warning note + menu row, auto-reload of themes when opening the Custom theme picker.
      - Only after explicit user confirmation: add `docs/VISUALIZERS.md` starter kit, merge `feat/custom-visualizers` to `main` (no version bump/tag without confirmation).
 - **Do not touch:** `v1.0.10` / `v1.1.0` / `v1.1.1` / `v1.1.2` / `v1.2.0` tags; future releases/tags/version bumps without explicit user confirmation.
 
