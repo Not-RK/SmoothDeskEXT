@@ -125,7 +125,7 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
 
-    // Header: YouTube Music mark, name, refresh and the account avatar (opens Settings -> Bar).
+    // Header: YouTube Music mark, name, refresh, Close YT service and the account avatar.
     let mut head = a.cut_top(30.0);
     let logo = head.cut_left(24.0).center(24.0, 24.0);
     ui.p.fill(logo, 7.0, c.accent);
@@ -144,11 +144,27 @@ pub fn draw(ui: &mut Ui) {
             ui.sign(g::PERSON, av.center(16.0, 16.0), 13.0, c.dim);
         }
     }
-    head.cut_right(4.0);
-    ui.icon_button(head.cut_right(26.0).center(24.0, 24.0), g::REFRESH, "Refresh Home", Act::YtRefresh);
+    if !st.yt_close_ask && !st.yt_service_stopped {
+        head.cut_right(4.0);
+        ui.icon_button(head.cut_right(26.0).center(24.0, 24.0), g::REFRESH, "Refresh Home", Act::YtRefresh);
+        head.cut_right(6.0);
+        let close_r = head.cut_right(136.0).center(136.0, 28.0);
+        ui.button(close_r, Some(g::POWER), "Close YT service", Kind::Normal, Act::YtServiceAsk);
+    }
     head.cut_right(4.0);
     ui.text("YouTube Music", head, 15.0, 600, c.text);
     a.cut_top(8.0);
+
+    // The panel body becomes either the close confirmation or the closed-service screen, so no
+    // control underneath stays clickable while the question is showing.
+    if st.yt_close_ask {
+        yt_close_confirm(ui, a);
+        return;
+    }
+    if st.yt_service_stopped {
+        yt_service_off(ui, a);
+        return;
+    }
 
     // Search.
     ui.field(a.cut_top(32.0), Field::Music, "Search songs, artists, albums", Some(g::SEARCH), 12.5);
@@ -227,6 +243,33 @@ pub fn draw(ui: &mut Ui) {
             }
         }
     }
+}
+
+/// Inline confirmation shown in place of the panel body before the background tools are ended.
+fn yt_close_confirm(ui: &mut Ui, a: Rect) {
+    let c = ui.c;
+    let card = rect(a.cx() - 190.0, a.cy() - 92.0, 380.0, 184.0);
+    ui.p.fill(card, 18.0, c.card);
+    let icon = rect(card.cx() - 18.0, card.y + 18.0, 36.0, 36.0);
+    ui.p.fill(icon, 18.0, c.accent.alpha(0.20));
+    ui.sign(g::POWER, icon, 17.0, c.accent);
+    ui.center("End YouTube Music service?", rect(card.x + 16.0, card.y + 62.0, card.w - 32.0, 22.0), 15.0, 600, c.text);
+    ui.center("This stops playback and closes mpv and yt-dlp", rect(card.x + 16.0, card.y + 90.0, card.w - 32.0, 17.0), 12.0, 400, c.dim);
+    ui.center("running in the background. Your saved sign-in stays.", rect(card.x + 16.0, card.y + 108.0, card.w - 32.0, 17.0), 12.0, 400, c.dim);
+    let by = card.bottom() - 50.0;
+    ui.button(rect(card.x + 28.0, by, 140.0, 34.0), None, "Cancel", Kind::Normal, Act::YtServiceCancel);
+    ui.button(rect(card.right() - 200.0, by, 172.0, 34.0), Some(g::POWER), "End service", Kind::Primary, Act::YtServiceEnd);
+}
+
+/// Shown after "Close YT service": the background tools stay stopped until the user starts again.
+fn yt_service_off(ui: &mut Ui, a: Rect) {
+    let c = ui.c;
+    let icon = rect(a.cx() - 20.0, a.cy() - 82.0, 40.0, 40.0);
+    ui.p.fill(icon, 20.0, c.track);
+    ui.sign(g::POWER, icon, 18.0, c.dim);
+    ui.center("YouTube Music service is closed", rect(a.x, a.cy() - 30.0, a.w, 22.0), 14.0, 600, c.text);
+    ui.center("mpv and yt-dlp are not running in the background", rect(a.x, a.cy() - 6.0, a.w, 18.0), 12.0, 400, c.dim);
+    ui.button(rect(a.cx() - 76.0, a.cy() + 34.0, 152.0, 34.0), Some(g::PLAY), "Start service", Kind::Primary, Act::YtStartService);
 }
 
 /// Compact YouTube Music footer: cover, title and artist, previous/play/next, Queue chip and a

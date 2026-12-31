@@ -586,10 +586,9 @@ fn rows(l: &mut List, p: Page) {
                 }
                 l.section("YouTube Music account");
                 match &st.yt_auth {
-                    Some(YtAuth::Browser(browser)) => {
-                        l.note(&format!("Sign in at music.youtube.com in {browser} (or add the account you want), then click Continue."));
-                        l.button("Sign in with Google", &format!("Waits for {browser}'s YouTube cookies; they stay on this PC"), "Continue", Act::YtSignInContinue);
-                        l.button("Sign-in page", "Opened in your default browser", "Cancel", Act::YtAuthCancel);
+                    Some(YtAuth::Checking(_)) => {
+                        l.note("Reading the YouTube login cookie saved in your browser. No browser window is opened.");
+                        l.button("Sign in with Google", "Uses the Google account already signed in to your browser; cookies stay on this PC", "Cancel", Act::YtAuthCancel);
                     }
                     Some(YtAuth::Working(step)) => {
                         l.note(step);

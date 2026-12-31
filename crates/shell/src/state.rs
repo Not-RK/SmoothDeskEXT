@@ -187,9 +187,10 @@ pub enum Slide {
 
 /// Steps of the YouTube Music browser-cookie sign-in shown in Settings.
 pub enum YtAuth {
-    /// Browser sign-in page opened in this browser; waiting for Continue.
-    Browser(String),
-    /// Background work: reading cookies, listing accounts or checking the chosen one.
+    /// Reading the browsers' saved YouTube login cookie right after clicking Sign in; holds the
+    /// default browser's name for the status line.
+    Checking(String),
+    /// Background work: checking the chosen account or signing out.
     Working(String),
     /// Several Google accounts were found in the browser; waiting for a pick.
     Choose { accounts: Vec<(String, String)>, pick: std::sync::mpsc::Sender<usize> },
@@ -330,11 +331,15 @@ pub enum Act {
     LyricsPin,
     /// Browser-cookie sign-in steps for Settings -> Bar -> Music -> YouTube Music account.
     YtSignIn,
-    YtSignInContinue,
     YtSignInPick(usize),
     YtAuthCancel,
     YtSignOut,
     YtRefresh,
+    /// Close the YouTube Music service (yt-dlp and mpv) from the music panel, with a confirmation.
+    YtServiceAsk,
+    YtServiceCancel,
+    YtServiceEnd,
+    YtStartService,
     /// Clicking the music island: pin the lyric sheet that was only being pointed at, or let it go.
     LyricsPeek,
     Ocr,
@@ -585,6 +590,14 @@ pub struct State {
     pub yt_library: Option<crate::music::YtLibrary>,
     /// Browser-cookie sign-in in progress or waiting for the user.
     pub yt_auth: Option<YtAuth>,
+    /// The music panel's "End YouTube Music service?" confirmation is showing.
+    pub yt_close_ask: bool,
+    /// The YouTube Music engine was closed from the panel and stays off until asked for.
+    pub yt_service_stopped: bool,
+    /// Bumped for each sign-in attempt so answers of an older attempt are ignored.
+    pub yt_auth_seq: u64,
+    /// Stops the background sign-in thread when the user cancels.
+    pub yt_auth_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -758,6 +771,10 @@ impl State {
             yt_account_checked: false,
             yt_library: None,
             yt_auth: None,
+            yt_close_ask: false,
+            yt_service_stopped: false,
+            yt_auth_seq: 0,
+            yt_auth_cancel: None,
             recent: vec![],
             timer: None,
             tab: Tab::Stash,

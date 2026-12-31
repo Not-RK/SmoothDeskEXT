@@ -2202,13 +2202,17 @@ impl App {
             }
             What::Clips => self.open_clips(),
             What::Music => {
-                self.set_field(Some(Field::Music));
-                self.ensure_yt();
-                self.yt_fetch_account(false);
-                self.yt_fetch_home(false);
-                if self.st.yt_tab == MusicTab::Lyrics {
-                    self.want_lyrics();
-                    self.yt_fetch_current_lyrics();
+                self.st.yt_close_ask = false;
+                // A service the user closed from the panel stays off until Start service (or a play).
+                if !self.st.yt_service_stopped {
+                    self.set_field(Some(Field::Music));
+                    self.ensure_yt();
+                    self.yt_fetch_account(false);
+                    self.yt_fetch_home(false);
+                    if self.st.yt_tab == MusicTab::Lyrics {
+                        self.want_lyrics();
+                        self.yt_fetch_current_lyrics();
+                    }
                 }
             }
             What::Lyrics => {
@@ -2825,6 +2829,9 @@ impl App {
                 }
             }
         }
+        if self.yt.is_some() {
+            self.st.yt_service_stopped = false;
+        }
         self.yt.as_ref()
     }
 
@@ -2895,6 +2902,11 @@ impl App {
     fn handle_yt(&mut self, msg: crate::music::YtMsg) {
         use crate::music::YtMsg;
         use lastwave_core::player::PlayerEvent;
+        // After the service was closed its old senders may still deliver answers; drop them so
+        // they can't bring playback or the Home feed back on screen. Sign-in answers still pass.
+        if self.st.yt_service_stopped && !matches!(&msg, YtMsg::Auth(_) | YtMsg::SignedOut(_)) {
+            return;
+        }
         match msg {
             YtMsg::Event(ev) => match ev {
                 PlayerEvent::Loading { position_ms, .. } => {
@@ -3061,11 +3073,18 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
-            YtMsg::Auth(crate::music::YtAuthMsg::Choose { accounts, pick }) => {
-                self.st.yt_auth = Some(YtAuth::Choose { accounts, pick });
-                self.dirty |= topic::VIEW;
+            YtMsg::Auth(crate::music::YtAuthMsg::Choose { seq, accounts, pick }) => {
+                if seq == self.st.yt_auth_seq {
+                    self.st.yt_auth = Some(YtAuth::Choose { accounts, pick });
+                    self.dirty |= topic::VIEW;
+                }
             }
-            YtMsg::Auth(crate::music::YtAuthMsg::Done(result)) => {
+            YtMsg::Auth(crate::music::YtAuthMsg::Done { seq, result }) => {
+                // An answer of an older attempt (after Cancel or a new Sign in) is ignored.
+                if seq != self.st.yt_auth_seq {
+                    return;
+                }
+                self.st.yt_auth_cancel = None;
                 match result {
                     Ok(user) => {
                         self.st.yt_user = Some(user);
@@ -3077,6 +3096,7 @@ impl App {
                         self.st.yt_auth = None;
                         // Cookies changed on disk: the engine is made again so every client and
                         // the player read the new sign-in, and playback starts clean.
+                        self.st.yt_service_stopped = false;
                         self.reset_yt();
                         self.yt_clear_playback();
                         self.yt_fetch_account(true);
@@ -3098,7 +3118,10 @@ impl App {
                         self.st.yt_home_loading = false;
                         self.st.yt_recent.clear();
                         self.st.yt_auth = None;
+                        self.st.yt_auth_cancel = None;
+                        self.st.yt_close_ask = false;
                         self.st.yt_account_checked = true;
+                        self.st.yt_service_stopped = false;
                         self.yt_fetch_account(true);
                         self.yt_fetch_home(true);
                         self.say("YouTube Music", "Signed out");
@@ -3117,11 +3140,41 @@ impl App {
         }
     }
 
-    /// Shuts the YouTube Music engine down (it is made again on the next call to `ensure_yt`).
+    /// Shuts the YouTube Music engine down (it is made again on the next call to `ensure_yt`)
+    /// along with any `mpv` or `yt-dlp` child it left behind.
     fn reset_yt(&mut self) {
         if let Some(yt) = self.yt.take() {
             yt.shutdown();
         }
+        crate::music::kill_child_tools();
+    }
+
+    /// Ends the YouTube Music service from its panel: stops playback, mpv and yt-dlp, and keeps
+    /// the engine off until the user plays something, searches or presses Start service.
+    pub(crate) fn close_yt_service(&mut self) {
+        self.st.yt_close_ask = false;
+        self.st.yt_service_stopped = true;
+        self.st.yt_home_loading = false;
+        self.st.yt_searching = false;
+        self.st.yt_loading = false;
+        self.st.yt_error = None;
+        self.st.yt_home = None;
+        self.st.yt_results.clear();
+        self.reset_yt();
+        self.yt_clear_playback();
+        self.dirty |= topic::MEDIA | topic::VIEW | topic::ICONS;
+        self.say("YouTube Music", "Service stopped");
+    }
+
+    /// Starts the YouTube Music service again after it was closed from the panel.
+    pub(crate) fn start_yt_service(&mut self) {
+        self.st.yt_close_ask = false;
+        self.st.yt_service_stopped = false;
+        if self.ensure_yt().is_some() {
+            self.yt_fetch_account(false);
+            self.yt_fetch_home(false);
+        }
+        self.dirty |= topic::MEDIA | topic::VIEW;
     }
 
     /// Clears what the interface shows of YouTube Music playback.
@@ -3141,6 +3194,9 @@ impl App {
 
     /// Loads YouTube Music's Home feed for the Quick dial grid (again when `force`).
     pub(crate) fn yt_fetch_home(&mut self, force: bool) {
+        if self.st.yt_service_stopped {
+            return;
+        }
         if self.st.yt_home_loading || (!force && self.st.yt_home.is_some()) {
             return;
         }
@@ -3157,6 +3213,9 @@ impl App {
 
     /// Looks up who the saved sign-in belongs to and, when signed in, the library counts.
     pub(crate) fn yt_fetch_account(&mut self, force: bool) {
+        if self.st.yt_service_stopped {
+            return;
+        }
         if self.st.yt_account_checked && !force {
             return;
         }
@@ -3171,6 +3230,8 @@ impl App {
 
     /// Re-reads the account, library counts and Home feed (the "Re-sync" button).
     pub(crate) fn yt_refresh(&mut self) {
+        self.st.yt_close_ask = false;
+        self.st.yt_service_stopped = false;
         self.st.yt_home = None;
         self.st.yt_library = None;
         self.st.yt_auth = None;

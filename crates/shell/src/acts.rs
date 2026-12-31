@@ -586,23 +586,21 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Act::YtSignIn => {
-                let opened = lastwave_ytmusic::auth::open_sign_in();
+                // One click: read the browser's saved YouTube cookies right away. The background
+                // thread opens the sign-in page only when the browser isn't signed in yet and then
+                // keeps checking by itself; the old attempt (if any) is canceled and ignored.
                 let browser = lastwave_ytmusic::auth::default_browser().or_else(|| lastwave_ytmusic::auth::browsers().into_iter().next());
-                self.st.yt_auth = Some(if opened {
-                    YtAuth::Browser(browser.map(|b| b.name).unwrap_or_else(|| "your browser".into()))
-                } else {
-                    YtAuth::Failed("Couldn't open a browser for YouTube sign-in.".into())
-                });
+                let name = browser.map(|b| b.name).unwrap_or_else(|| "your browser".into());
+                if let Some(old) = self.st.yt_auth_cancel.take() {
+                    old.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                self.st.yt_auth_seq = self.st.yt_auth_seq.wrapping_add(1);
+                let seq = self.st.yt_auth_seq;
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                self.st.yt_auth_cancel = Some(cancel.clone());
+                self.st.yt_auth = Some(YtAuth::Checking(name));
                 self.dirty |= topic::VIEW;
-            }
-            Act::YtSignInContinue => {
-                let name = match &self.st.yt_auth {
-                    Some(YtAuth::Browser(n)) => Some(n.clone()),
-                    _ => None,
-                };
-                self.st.yt_auth = Some(YtAuth::Working("Reading the browser's YouTube cookies…".into()));
-                self.dirty |= topic::VIEW;
-                crate::music::sign_in_from_browser(self.link.clone(), name);
+                crate::music::sign_in_from_browser(self.link.clone(), None, seq, cancel);
             }
             Act::YtSignInPick(i) => {
                 if let Some(YtAuth::Choose { pick, .. }) = self.st.yt_auth.take() {
@@ -612,14 +610,36 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Act::YtAuthCancel => {
+                // Stop the background thread from saving or opening anything more, and make sure
+                // its late answer can't touch the card of a later attempt.
+                if let Some(flag) = self.st.yt_auth_cancel.take() {
+                    flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                self.st.yt_auth_seq = self.st.yt_auth_seq.wrapping_add(1);
                 self.st.yt_auth = None;
                 self.dirty |= topic::VIEW;
             }
             Act::YtSignOut => {
+                if let Some(flag) = self.st.yt_auth_cancel.take() {
+                    flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                self.st.yt_auth_seq = self.st.yt_auth_seq.wrapping_add(1);
                 self.st.yt_auth = Some(YtAuth::Working("Signing out…".into()));
                 self.dirty |= topic::VIEW;
                 crate::music::sign_out(self.link.clone());
             }
+            Act::YtServiceAsk => {
+                if !self.st.yt_service_stopped {
+                    self.st.yt_close_ask = true;
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Act::YtServiceCancel => {
+                self.st.yt_close_ask = false;
+                self.dirty |= topic::VIEW;
+            }
+            Act::YtServiceEnd => self.close_yt_service(),
+            Act::YtStartService => self.start_yt_service(),
             Act::YtRefresh => {
                 self.yt_refresh();
                 self.dirty |= topic::MEDIA | topic::VIEW;

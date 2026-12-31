@@ -15,7 +15,7 @@ use lastwave_ytmusic::{Player, YtMusic};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
 };
 use tokio::sync::mpsc;
@@ -53,8 +53,8 @@ pub struct YtLibrary {
 /// Messages of the background browser-cookie sign-in.
 pub enum YtAuthMsg {
     /// Several Google accounts are signed in to the browser; pick one by index.
-    Choose { accounts: Vec<(String, String)>, pick: std::sync::mpsc::Sender<usize> },
-    Done(Result<YtUser, String>),
+    Choose { seq: u64, accounts: Vec<(String, String)>, pick: std::sync::mpsc::Sender<usize> },
+    Done { seq: u64, result: Result<YtUser, String> },
 }
 
 /// Messages sent from the background LastWave runtime to the shell UI thread.
@@ -230,8 +230,11 @@ impl YtEngine {
         }
     }
 
-    pub fn shutdown(&self) {
+    /// Stops playback and mpv, then ends the runtime so in-flight yt-dlp lookups are dropped
+    /// (their child processes are killed on drop).
+    pub fn shutdown(self) {
         self.stop();
+        self.rt.shutdown_timeout(std::time::Duration::from_millis(400));
     }
 
     pub fn fetch_queue(&self, uris: Vec<String>) {
@@ -329,56 +332,85 @@ impl YtEngine {
     }
 }
 
-/// Reads the YouTube cookies of `browser_name` (the default browser when given none) in the
-/// background, asks YouTube which accounts they belong to, lets the user pick when the browser
-/// has several signed in, checks the chosen one and saves it in place of the old sign-in.
-pub fn sign_in_from_browser(link: Link, browser_name: Option<String>) {
+/// Reads the YouTube login cookie a browser on this PC already has (the default browser first,
+/// then the others), asks YouTube which accounts it belongs to, lets the user pick when the
+/// browser has several signed in, checks the chosen one and saves it in place of the old
+/// sign-in. Nothing is opened: when no browser has a YouTube sign-in the error says so.
+/// `seq` lets the interface ignore answers of an old attempt, `cancel` stops the work.
+pub fn sign_in_from_browser(link: Link, browser_name: Option<String>, seq: u64, cancel: Arc<AtomicBool>) {
     os::util::thread("yt-signin", move || {
         let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(rt) => rt,
             Err(e) => {
-                link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Done(Err(format!("Failed to start sign-in: {e}"))))));
+                link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Done { seq, result: Err(format!("Failed to start sign-in: {e}")) })));
                 return;
             }
         };
-        let send = |result: Result<YtUser, String>| {
-            link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Done(result))));
-        };
-        rt.block_on(async {
+        rt.block_on(async move {
+            let done = |result: Result<YtUser, String>| {
+                link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Done { seq, result })));
+            };
+            if jobs::locate_ytdlp().is_none() {
+                return done(Err("yt-dlp isn't installed on this PC. Install it from Required tools below, then try again.".into()));
+            }
             let paths = match Paths::resolve() {
                 Ok(p) => p,
-                Err(e) => return send(Err(format!("Couldn't find the data folder: {e}"))),
+                Err(e) => return done(Err(format!("Couldn't find the data folder: {e}"))),
             };
-            let mut browser = browser_name
+            let default = browser_name
                 .and_then(|name| lastwave_ytmusic::auth::browsers().into_iter().find(|b| b.name == name))
-                .or_else(lastwave_ytmusic::auth::default_browser)
-                .or_else(|| lastwave_ytmusic::auth::browsers().into_iter().next());
-            let Some(browser) = browser.as_mut() else {
-                return send(Err("No supported browser profile was found on this PC.".into()));
-            };
-            let name = browser.name.clone();
-            let signin = match lastwave_ytmusic::auth::from_browser(&paths, browser).await {
-                Ok(Some(s)) => s,
-                Ok(None) => {
-                    return send(Err(format!("{name} isn't signed in to YouTube. Sign in at music.youtube.com in {name}, then try again.")));
+                .or_else(lastwave_ytmusic::auth::default_browser);
+            // Use the YouTube login cookie a browser already has; no browser or page is opened.
+            let mut list = lastwave_ytmusic::auth::browsers();
+            if let Some(first) = default {
+                list.retain(|b| b.name != first.name);
+                list.insert(0, first);
+            }
+            if list.is_empty() {
+                return done(Err("No supported browser profile was found on this PC.".into()));
+            }
+            let mut last = String::new();
+            let mut found = None;
+            for browser in list.iter_mut() {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
                 }
-                Err(e) => return send(Err(format!("Couldn't read {name}'s cookies: {e}"))),
+                match lastwave_ytmusic::auth::from_browser(&paths, browser).await {
+                    Ok(Some(signin)) => {
+                        found = Some((signin, browser.name.clone()));
+                        break;
+                    }
+                    Ok(None) => last = format!("{} isn't signed in to YouTube.", browser.name),
+                    Err(e) => last = format!("{e}"),
+                }
+            }
+            let Some((signin, name)) = found else {
+                let why = if last.is_empty() { String::new() } else { format!(" {last}") };
+                return done(Err(format!(
+                    "No YouTube sign-in cookie was found.{why} Sign in at music.youtube.com in your browser, then click Sign in again."
+                )));
             };
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             let accounts = match signin.accounts().await {
                 Ok(a) if !a.is_empty() => a,
-                Ok(_) => return send(Err("YouTube didn't list a Google account for that browser.".into())),
-                Err(e) => return send(Err(format!("YouTube didn't accept the browser cookies: {e}"))),
+                Ok(_) => return done(Err(format!("YouTube didn't list a Google account for {name}."))),
+                Err(e) => return done(Err(format!("YouTube didn't accept {name}'s cookies: {e}"))),
             };
             let chosen = if accounts.len() == 1 {
                 0
             } else {
                 let (tx, rx) = std::sync::mpsc::channel::<usize>();
-                let labels: Vec<(String, String)> =
-                    accounts.iter().map(|a| (a.name.clone(), a.email.clone().or_else(|| a.handle.clone()).unwrap_or_default())).collect();
-                link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Choose { accounts: labels, pick: tx })));
+                let labels: Vec<(String, String)> = accounts
+                    .iter()
+                    .map(|a| (a.name.clone(), a.email.clone().or_else(|| a.handle.clone()).unwrap_or_default()))
+                    .collect();
+                link.send(Msg::Yt(YtMsg::Auth(YtAuthMsg::Choose { seq, accounts: labels, pick: tx })));
                 match rx.recv_timeout(std::time::Duration::from_secs(180)) {
                     Ok(i) if i < accounts.len() => i,
-                    // Canceled or timed out: leave the old sign-in alone.
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return done(Err("Timed out choosing a Google account.".into())),
+                    // Canceled: leave the old sign-in alone.
                     _ => return,
                 }
             };
@@ -386,20 +418,40 @@ pub fn sign_in_from_browser(link: Link, browser_name: Option<String>) {
                 signin.choose(&accounts[chosen]);
             }
             let account = accounts[chosen].clone();
-            let user = match signin.check().await {
-                Ok(u) => YtUser {
-                    name: if account.name.trim().is_empty() { u.name } else { account.name.clone() },
-                    email: account.email.clone(),
-                    handle: account.handle.clone(),
-                },
-                Err(e) => return send(Err(format!("YouTube didn't accept that account: {e}"))),
-            };
-            match signin.save(&paths) {
-                Ok(()) => send(Ok(user)),
-                Err(e) => send(Err(format!("Couldn't save the sign-in: {e}"))),
+            match signin.check().await {
+                Ok(u) => {
+                    // Canceled while YouTube was checking the account: don't replace the saved
+                    // sign-in behind the user's back.
+                    if cancel.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let user = YtUser {
+                        name: if account.name.trim().is_empty() { u.name } else { account.name.clone() },
+                        email: account.email.clone(),
+                        handle: account.handle.clone(),
+                    };
+                    match signin.save(&paths) {
+                        Ok(()) => done(Ok(user)),
+                        Err(e) => done(Err(format!("Couldn't save the sign-in: {e}"))),
+                    }
+                }
+                Err(e) => done(Err(format!("YouTube didn't accept that account: {e}"))),
             }
         });
     });
+}
+
+/// Ends `mpv` and `yt-dlp` child processes this program started that are still alive after the
+/// engine went down, so "Close YouTube Music service" leaves nothing running in the background.
+pub fn kill_child_tools() {
+    let me = std::process::id();
+    let parents = winrust_common::proc::parent_ids();
+    let tools = ["mpv.exe", "mpv.com", "yt-dlp.exe", "yt-dlp"];
+    for (pid, name) in winrust_common::proc::list() {
+        if parents.get(&pid) == Some(&me) && tools.iter().any(|t| name.eq_ignore_ascii_case(t)) {
+            winrust_common::proc::kill(pid);
+        }
+    }
 }
 
 /// Forgets the saved YouTube Music cookies in the background.
