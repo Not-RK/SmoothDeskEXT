@@ -64,10 +64,26 @@ SmoothDeskEXT ships **8 built-in GPU styles** plus **Custom** JSON themes:
 
 ---
 
+## Synced lyrics - 1, 2, 3
+
+The Music island is also a live lyric line: it follows whatever is playing, whether that is YouTube Music or any other Windows player (Spotify, browser, ...) through the Windows media session (SMTC).
+
+1. **Pill sings live.** While a song with timed lyrics is playing, the Music island shows its current line with a karaoke fill that sweeps left to right in time, with a small `title · artist` line above it. Without timed lyrics it stays on the title and artist as before.
+2. **Hover or left-click for the lyrics sheet.** Pointing at the Music island peeks a floating Lyrics sheet above it (it leaves when the pointer does). Left-click pins it (`PINNED` chip; click the island again or click away to close). The sheet shows cover, title, artist, play/pause, `LIVE LYRICS`, five centred lines around the one being sung (the current line is large and fills karaoke-style), plus elapsed / total time, a progress bar and the pin hint.
+3. **Right-click for the full Music Hub.** Right-clicking the Music island opens the Music Hub (`Win+Shift+Y`), whose **Lyrics** tab shows the same karaoke fill over the full lyric list.
+
+- **Sources:** YouTube Music lyrics (LastWave) while YouTube Music is playing; otherwise synced lines fetched for the Windows media session from [LRCLIB](https://lrclib.net) (with the LastWave Lyrics API as fallback).
+- **Empty states:** a lookup still in flight shows **Finding lyrics.**; a track without lyrics shows **No lyrics for this track** in the sheet (and **No lyrics available** in the Music Hub tab) while the pill falls back to the title and artist.
+- **Where it works:** lying and upright bars, floating panels and grown-from-bar panels alike - the lyrics sheet always floats above the Music island. The Music Hub's **Lyrics** tab keeps the plain waterfall list when lines are not timed.
+- **Code:** `crates/shell/src/views/lyrics.rs` (sheet, `Lines`, karaoke fill), `views/bar.rs` (`music_island`), `views/music.rs` (Lyrics tab), `app.rs` (`want_lyrics`, `yt_fetch_current_lyrics`, karaoke timer).
+
+---
+
 ## Features & our modifications
 
 ### Music Hub + native YouTube Music
 - **Universal Music Hub (`Win+Shift+Y`):** dedicated `Music` bar island with Hover-to-Peek, unified mini-player (Browser/SMTC + YouTube Music search, results, queue, synced lyrics via `yt-dlp`/`mpv`).
+- **Live beat-synced lyrics:** the Music island sings the current synced line (karaoke fill); hover or left-click it for the floating Lyrics sheet, right-click for the Music Hub - see [Synced lyrics - 1, 2, 3](#synced-lyrics---1-2-3).
 - **Native YT Music engine:** vendored LastWave crates (`lastwave-core`, `lastwave-os`, `lastwave-audio`, `lastwave-ytmusic`) with single `mpv` owner, search, cover art, play/pause, next/prev, seek, Stop, queue, and lyrics.
 - **Launcher commands:** `music` / `>music` opens the hub; `m <song>` / `>m <song>` opens search results without auto-playing.
 - **Music Bridge (legacy mode):** `m <song>` + headless `yt-dlp`/`mpv` streaming, `Settings → Bar → Music` dependency status and 1-click `winget` setup.
