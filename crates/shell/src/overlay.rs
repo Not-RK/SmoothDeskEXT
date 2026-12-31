@@ -896,14 +896,6 @@ impl Overlay {
     }
 
     /// The part between the middle of an island and the edge of the screen. It belongs to the island
-<<<<<<< HEAD
-    /// too: the edge is easy to hit, and the pointer is there when it has called the bar.
-    fn to_the_edge(&self, st: &State, _i: Island, r: Rect) -> Rect {
-        match st.cfg.bar.edge {
-            Edge::Bottom => rect(r.x, r.cy(), r.w, self.ctx.h - r.cy()),
-            Edge::Top => rect(r.x, 0.0, r.w, r.cy()),
-        }
-=======
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar. The button for the
     /// desktop has all of its corner.
     fn to_the_edge(&self, i: Island, r: Rect) -> Rect {
@@ -936,13 +928,10 @@ impl Overlay {
         }
         out
     }
-<<<<<<< HEAD
-=======
     /// How far along the bar the pill is from the middle of the screen.
     pub fn pill(&self) -> Option<f32> {
         self.surface(Slot::Bar(Island::Pill)).filter(|s| s.what == What::Island(Island::Pill)).map(|s| self.seat(s.rect).middle() - self.edge.turn((self.ctx.w, self.ctx.h)).0 / 2.0)
     }
->>>>>>> 0a706b9 (The bar can stand at the left and right edge, and one setting for the corners of everything)
     pub fn surface(&self, s: Slot) -> Option<&Surface> {
         match s {
             Slot::Menu => self.menu.as_ref(),

@@ -33,12 +33,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         _ => edge.turn(bar::size(st, sh, ctx, i)).0,
     };
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-<<<<<<< HEAD
     // Show desktop lives at the end of the status pill, not as an island of its own.
-    let mut items: Vec<_> = order.iter().filter(|i| !(hide_pill && **i == Island::Pill) && !(hide_music && **i == Island::Music) && **i != Island::ShowDesktop).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
-=======
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { long(*ctx, *i) } }).collect();
->>>>>>> 0a706b9 (The bar can stand at the left and right edge, and one setting for the corners of everything)
+    let mut items: Vec<_> = order.iter().filter(|i| !(hide_pill && **i == Island::Pill) && !(hide_music && **i == Island::Music) && **i != Island::ShowDesktop).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { long(*ctx, *i) } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
@@ -58,49 +54,19 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = long(*ctx, Island::Apps);
     }
-<<<<<<< HEAD
-<<<<<<< HEAD
     // Keep every island inline with the rest of the bar in the user's chosen order.
     let lay = |items: &[Item<Island>]| match items.iter().position(|i| i.kind == Island::Pill).filter(|_| st.cfg.bar.locked) {
         Some(at) => {
             let off = st.held.iter().find(|h| h.0 == ctx.monitor).map(|h| h.1).unwrap_or_else(|| {
-                let free = row(items, ctx.w, GAP);
-                free.get(at).map_or(0.0, |p| p.x + p.w / 2.0 - ctx.w / 2.0)
+                let free = row(items, width, GAP);
+                free.get(at).map_or(0.0, |p| p.x + p.w / 2.0 - width / 2.0)
             });
-            row_around(items, at, off, bar::rest(st, sh), ctx.w, GAP, MARGIN)
-=======
-    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
-    let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (width - MARGIN - i.w).floor(), w: i.w });
-=======
-    // The button for the desktop may stand in a corner. The rest stays in the middle.
-    let stands = st.cfg.bar.desktop_at();
-    let button = items.iter().position(|i| i.kind == Island::ShowDesktop).filter(|_| stands != DesktopAt::Row).map(|at| items.remove(at));
-    let corner = button.map(|i| Placed { kind: i.kind, x: if stands == DesktopAt::Start { MARGIN } else { (width - MARGIN - i.w).floor() }, w: i.w });
-    let room = |placed: &[Placed<Island>], c: &Placed<Island>| match stands {
-        DesktopAt::Start => placed.first().is_none_or(|p| c.x + c.w + GAP <= p.x),
-        _ => placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x),
-    };
->>>>>>> e225c76 (Upright bar: a clock with air around it, icons in line, panels out of what was clicked. Folders look like glass, sliders with square corners, the desktop button in either corner, installing from Settings)
-    let lay = |items: &[Item<Island>]| match items.iter().position(|i| i.kind == Island::Pill).filter(|_| st.cfg.bar.locked) {
-        Some(at) => {
-            let off = st.held.iter().find(|h| h.0 == ctx.monitor).map_or(0.0, |h| h.1);
             row_around(items, at, off, bar::rest(st, sh), width, GAP, MARGIN)
->>>>>>> 0a706b9 (The bar can stand at the left and right edge, and one setting for the corners of everything)
         }
         None => row(items, width, GAP),
     };
     let mut placed = lay(&items);
-<<<<<<< HEAD
-=======
-    let corner = corner.filter(|c| {
-        let fits = room(&placed, c);
-        if !fits {
-            items.insert(if stands == DesktopAt::Start { 0 } else { items.len() }, Item { kind: c.kind, w: c.w });
-            placed = lay(&items);
-        }
-        fits
-    });
->>>>>>> e225c76 (Upright bar: a clock with air around it, icons in line, panels out of what was clicked. Folders look like glass, sliders with square corners, the desktop button in either corner, installing from Settings)
+
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
@@ -111,23 +77,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         };
         placed = grow(&placed, i, s.0, hold, width, GAP, MARGIN);
     }
-<<<<<<< HEAD
-    let bottom = st.cfg.bar.edge == Edge::Bottom;
-    let edge = f32::from(st.cfg.bar.edge_gap) + bar::pill_h(st) / 2.0;
-    let line = if bottom { ctx.h - edge } else { edge };
-    let place = |p: Placed<Island>| {
-        let rest = if p.kind == Island::Pill { bar::pill_h(st) } else { bar::H };
-        let h = match grown {
-=======
-    // Like everything next to a panel, it leaves when there is no room for both.
-    if let Some(c) = corner.filter(|c| room(&placed, c)) {
-        placed.insert(if stands == DesktopAt::Start { 0 } else { placed.len() }, c);
-    }
     let gap = f32::from(st.cfg.bar.edge_gap);
     let place = |p: Placed<Island>| {
-        let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
+        let rest = if p.kind == Island::Pill { bar::pill_h(st) } else { bar::H };
         let deep = match grown {
->>>>>>> 0a706b9 (The bar can stand at the left and right edge, and one setting for the corners of everything)
             Some((i, s)) if i == p.kind => s.1,
             _ if p.kind == Island::Pill && !edge.upright() => bar::pill_height(st),
             _ => bar::H,
@@ -335,48 +288,11 @@ mod tests {
         let places = islands(&st, &sh, &mut ctx, None);
         assert!(places.iter().all(|(i, _)| *i != Island::ShowDesktop));
         st.cfg.bar.order.push(Island::ShowDesktop);
-<<<<<<< HEAD
         let with = bar::size(&st, &sh, ctx, Island::Status).0;
         assert!(with > without, "{with} > {without}");
         let places = islands(&st, &sh, &mut ctx, None);
         assert!(places.iter().all(|(i, _)| *i != Island::ShowDesktop));
         assert_eq!(places.iter().find(|(i, _)| *i == Island::Status).unwrap().1.w, with);
-=======
-        let mut after = islands(&st, &sh, &mut ctx, None);
-        let (i, r) = after.pop().unwrap();
-        assert_eq!((i, r.w, r.h), (Island::ShowDesktop, bar::H, bar::H));
-        assert!((ctx.w - MARGIN - 1.0..=ctx.w - MARGIN).contains(&r.right()));
-        assert_eq!(after, before, "the others do not make room for it");
-        // It gives way to a panel that needs its place.
-        for (w, stays) in [(300.0, true), (1500.0, false)] {
-            let v = islands(&st, &sh, &mut ctx, Some((Island::Pill, (w, 500.0))));
-            assert_eq!(v.iter().any(|(i, _)| *i == Island::ShowDesktop), stays);
-        }
-        // Anywhere else, and without room to stand apart, it is one of the row.
-        st.cfg.bar.order.rotate_right(1);
-        let v = islands(&st, &sh, &mut ctx, None);
-        assert_eq!((v[0].0, v[0].1.right() + GAP), (Island::ShowDesktop, v[1].1.x));
-        st.cfg.bar.order.rotate_left(1);
-        // Where it was told to be, wherever it is in the order.
-        for edge in [Edge::Bottom, Edge::Left] {
-            st.cfg.bar.edge = edge;
-            for (at, corner) in [(DesktopAt::Start, MARGIN), (DesktopAt::End, edge.turn((ctx.w, ctx.h)).0 - MARGIN - bar::H)] {
-                st.cfg.bar.show_desktop = Some(at);
-                let v = islands(&st, &sh, &mut ctx, None);
-                let r = v.iter().find(|p| p.0 == Island::ShowDesktop).unwrap().1;
-                assert!((edge.seat((ctx.w, ctx.h), r).at - corner).abs() < 1.0, "{edge:?} {at:?} {r:?}");
-                assert_eq!(v[if at == DesktopAt::Start { 0 } else { v.len() - 1 }].0, Island::ShowDesktop, "in the order they stand in");
-            }
-            st.cfg.bar.show_desktop = Some(DesktopAt::Row);
-            let v = islands(&st, &sh, &mut ctx, None);
-            let (a, b) = (edge.seat((ctx.w, ctx.h), v[v.len() - 2].1), edge.seat((ctx.w, ctx.h), v[v.len() - 1].1));
-            assert!((a.end() + GAP - b.at).abs() < 0.01);
-        }
-        (st.cfg.bar.edge, st.cfg.bar.show_desktop) = (Edge::Bottom, None);
-        let w = before.last().unwrap().1.right() - before[0].1.x + 2.0 * MARGIN + GAP + bar::H;
-        let v = islands(&st, &sh, &mut screen(w, 864.0).0, None);
-        assert_eq!(v[v.len() - 2].1.right() + GAP, v[v.len() - 1].1.x);
->>>>>>> e225c76 (Upright bar: a clock with air around it, icons in line, panels out of what was clicked. Folders look like glass, sliders with square corners, the desktop button in either corner, installing from Settings)
     }
     #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {

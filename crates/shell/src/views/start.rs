@@ -11,13 +11,9 @@ const COLS: usize = 4;
 const TILE: f32 = 88.0;
 const FOLDER_COLS: usize = 4;
 pub const ICON_SIZE: f32 = 40.0;
-<<<<<<< HEAD
-pub const FOLDER_RADIUS: f32 = 11.5;
+pub const FOLDER_RADIUS: f32 = 13.0;
 const APP_HDR: f32 = 26.0;
 const APP_ROW: f32 = 38.0;
-=======
-pub const FOLDER_RADIUS: f32 = 13.0;
->>>>>>> e225c76 (Upright bar: a clock with air around it, icons in line, panels out of what was clicked. Folders look like glass, sliders with square corners, the desktop button in either corner, installing from Settings)
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.

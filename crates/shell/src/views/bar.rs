@@ -459,13 +459,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let chunk_alt = |f: &mut Flow, label: &str, detail: String, act: Act, alt: Menu, pad: f32, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
-<<<<<<< HEAD
-                f.gap(pad);
-                draw(f);
-                f.gap(pad);
-                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
-=======
-                let side = if f.down { 7.0 } else { 9.0 };
+                let side = if f.down { 7.0 } else { pad };
                 f.gap(side);
                 draw(f);
                 f.gap(side);
