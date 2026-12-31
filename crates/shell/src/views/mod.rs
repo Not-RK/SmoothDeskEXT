@@ -4,6 +4,7 @@ pub mod clock;
 pub mod clips;
 pub mod find;
 pub mod home;
+pub mod lyrics;
 pub mod menu;
 pub mod music;
 pub mod quick;
@@ -61,6 +62,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name),
         What::Find => tr("Quick search").into(),
         What::Music => "YouTube Music".into(),
+        What::Lyrics => "Lyrics".into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
@@ -99,6 +101,7 @@ pub fn topics(w: &What) -> u32 {
         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Find => SEARCH | ICONS | EDIT | VIEW,
         What::Music => MEDIA | ICONS | EDIT | VIEW,
+        What::Lyrics => MEDIA | ICONS | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -169,6 +172,14 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Music => ("music".into(), format!("{:?}", st.yt_tab)),
+        What::Lyrics => (
+            "lyrics".into(),
+            st.yt_track
+                .as_ref()
+                .map(|t| format!("yt:{}", t.uri))
+                .or_else(|| st.track.as_ref().map(|t| format!("smtc:{}:{}", t.title, t.artist)))
+                .unwrap_or_default(),
+        ),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
@@ -189,6 +200,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::StartFolder(_) => start::folder_size(st, ctx),
         What::Find => find::size(st, ctx),
         What::Music => music::size(st, ctx),
+        What::Lyrics => lyrics::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
@@ -227,6 +239,7 @@ pub fn radius(w: &What, r: Rect) -> f32 {
         What::Find => find::radius(r.w),
         What::Island(_) => (r.w.min(r.h) / 2.0).min(24.0),
         What::Menu(_) => 18.0,
+        What::Lyrics => 24.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
@@ -244,6 +257,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::StartFolder(_) => start::folder(ui),
         What::Find => find::draw(ui),
         What::Music => music::draw(ui),
+        What::Lyrics => lyrics::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),

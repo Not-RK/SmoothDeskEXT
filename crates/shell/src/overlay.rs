@@ -52,7 +52,8 @@ fn narrow(s: Shape, part: f32) -> Shape {
 }
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
-    if st.cfg.bar.floats() || matches!(w, What::Start) && !st.general().replace_taskbar {
+    // The lyric sheet is a peek above the music island, even on a bar that otherwise grows its panels.
+    if matches!(w, What::Lyrics) || st.cfg.bar.floats() || matches!(w, What::Start) && !st.general().replace_taskbar {
         None
     } else {
         panel_owner(w).filter(|o| st.cfg.bar.order.contains(o))
@@ -63,14 +64,14 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Home | What::Start | What::Code | What::Clips | What::Shot => Some(Island::Pill),
-        What::Music => Some(Island::Music),
+        What::Music | What::Lyrics => Some(Island::Music),
         What::Quick(_) | What::Clock => Some(Island::Status),
         _ => None,
     }
 }
 /// Beside an upright bar a panel comes out of what was clicked, as it does out of its island on one that lies.
 fn springs(st: &State, w: &What) -> bool {
-    st.cfg.bar.edge.upright() && (panel_owner(w).is_some() || matches!(w, What::Weather | What::Widget(_)))
+    st.cfg.bar.edge.upright() && w != &What::Lyrics && (panel_owner(w).is_some() || matches!(w, What::Weather | What::Widget(_)))
 }
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Find)
@@ -649,6 +650,8 @@ impl Overlay {
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                // The lyric sheet always floats above the music island, whether or not other panels grow out of the bar.
+                What::Lyrics => layout::popover(st, cx.ctx, p.from, s),
                 w if st.cfg.bar.floats() && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
@@ -1309,6 +1312,9 @@ mod tests {
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Clock), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
+            // The lyric sheet peeks out of the music island and always floats.
+            assert_eq!(grows_from(&st, &What::Lyrics), None);
+            assert_eq!(panel_owner(&What::Lyrics), Some(Island::Music));
         }
         // An upright bar is too narrow to grow into a panel.
         st.cfg.bar.edge = Edge::Left;

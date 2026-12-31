@@ -32,6 +32,8 @@ pub enum What {
     Find,
     /// Native YouTube Music widget.
     Music,
+    /// The synced lyrics of what is playing, in a small sheet over the music island.
+    Lyrics,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -307,6 +309,8 @@ pub enum Act {
     YtSkipTo(String),
     YtTab(MusicTab),
     YtLyrics,
+    /// Clicking the music island: pin the lyric sheet that was only being pointed at, or let it go.
+    LyricsPeek,
     Ocr,
     CleanTemp,
     TossWindow(isize),
@@ -510,6 +514,10 @@ pub struct State {
     pub lyrics_on: bool,
     pub lyrics_key: String,
     pub lyrics: Vec<crate::jobs::LyricLine>,
+    /// The lookup for `lyrics_key` is still on its way.
+    pub lyrics_pending: bool,
+    /// The lyric sheet was pinned by a click rather than opened by hovering.
+    pub lyrics_pinned: bool,
     pub music_deps: Option<(bool, bool)>,
     pub music_installing: bool,
     pub bar_music_open: bool,
@@ -531,7 +539,10 @@ pub struct State {
     pub yt_queue_uris: Vec<String>,
     pub yt_queue: Vec<lastwave_core::catalog::Track>,
     pub yt_lyrics: Option<lastwave_core::lyrics::Lyrics>,
+    /// The track whose lyrics were last asked for (whether or not any were found).
     pub yt_lyrics_uri: String,
+    /// The lookup for `yt_lyrics_uri` is still on its way.
+    pub yt_lyrics_pending: bool,
     pub yt_loading: bool,
     pub yt_searching: bool,
     pub yt_error: Option<String>,
@@ -676,6 +687,8 @@ impl State {
             lyrics_on: false,
             lyrics_key: String::new(),
             lyrics: vec![],
+            lyrics_pending: false,
+            lyrics_pinned: false,
             music_deps: None,
             music_installing: false,
             bar_music_open: false,
@@ -695,6 +708,7 @@ impl State {
             yt_queue: vec![],
             yt_lyrics: None,
             yt_lyrics_uri: String::new(),
+            yt_lyrics_pending: false,
             yt_loading: false,
             yt_searching: false,
             yt_error: None,
@@ -759,6 +773,10 @@ impl State {
     }
     pub fn music_playing(&self) -> bool {
         self.yt_playing || self.track.as_ref().is_some_and(|t| t.playing)
+    }
+    /// Something is on the music island: a track, or YouTube Music still loading one.
+    pub fn music_present(&self) -> bool {
+        self.yt_track.is_some() || self.yt_loading || self.track.is_some()
     }
     /// Re-read custom themes from `%LOCALAPPDATA%\SmoothDeskEXT\visualizers`, keeping skipped files as errors.
     pub fn reload_custom_vizs(&mut self) {

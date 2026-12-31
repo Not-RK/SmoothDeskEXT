@@ -408,7 +408,10 @@ impl App {
             return self.open_soft(What::Shot, mon, r);
         }
         if slot == Slot::Bar(Island::Music) && self.shown.panel.is_none() {
-            return self.open_soft(What::Music, mon, r);
+            // Pointing at the music island peeks at what is being sung; clicking pins it.
+            self.want_lyrics();
+            self.st.lyrics_pinned = false;
+            return self.open_soft(What::Lyrics, mon, r);
         }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             if self.soft {

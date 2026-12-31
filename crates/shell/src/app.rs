@@ -46,6 +46,8 @@ pub enum Tick {
     StartGroup,
     BarClock,
     Second,
+    /// The sung line of a synced lyric fills in as the music plays.
+    Lyrics,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -606,6 +608,19 @@ impl App {
         } else if home && playing {
             self.after(Tick::Second, 1000);
         }
+        // Karaoke: smooth while a sung line is filling in, once a second when the animations are off.
+        let moving = self.lyrics_moving();
+        let smooth = self.st.look.animations && !self.motion.reduced;
+        if moving && smooth {
+            if !self.waiting(Tick::Lyrics) {
+                self.after(Tick::Lyrics, 33);
+            }
+        } else {
+            self.cancel(Tick::Lyrics);
+        }
+        if self.lyrics_visible() && !(moving && smooth) && !self.waiting(Tick::Second) {
+            self.after(Tick::Second, 1000);
+        }
         // When does what the pill shows run out?
         let now = Instant::now();
         let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
@@ -638,6 +653,25 @@ impl App {
         }
     }
 
+    /// Whether the lyric sheet is open, or timed lines are on show on the music island or the Music Hub's lyrics tab.
+    fn lyrics_visible(&self) -> bool {
+        let panel = self.shown.panel.as_ref().map(|p| &p.what);
+        if panel == Some(&What::Lyrics) {
+            return true;
+        }
+        if !crate::views::lyrics::synced(&self.st) {
+            return false;
+        }
+        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+        bar && self.st.cfg.bar.order.contains(&Island::Music)
+            || panel == Some(&What::Music) && self.st.yt_tab == MusicTab::Lyrics
+    }
+
+    /// Whether a karaoke line on show is filling in right now, so it is worth painting every frame.
+    fn lyrics_moving(&self) -> bool {
+        self.st.music_playing() && crate::views::lyrics::synced(&self.st) && self.lyrics_visible()
+    }
+
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Minute => {
@@ -653,12 +687,13 @@ impl App {
                     self.timer_done();
                 }
                 self.dirty |= topic::TIMER
-                    | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home || (p.what == What::Music && self.st.music_playing())) {
+                    | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home || (p.what == What::Music && self.st.music_playing())) || self.lyrics_visible() {
                         topic::MEDIA
                     } else {
                         0
                     };
             }
+            Tick::Lyrics => self.dirty |= topic::MEDIA,
             Tick::Stats => {
                 let open = self.top_shown().is_some();
                 // Now and then also when nobody looks, so that a panel never opens empty. The load of a
@@ -1112,15 +1147,8 @@ impl App {
                     return;
                 }
                 self.tune();
-                if self.st.lyrics_on {
-                    if let Some(tr) = &self.st.track {
-                        let key = format!("{} - {}", tr.title, tr.artist);
-                        if self.st.lyrics_key != key {
-                            self.st.lyrics.clear();
-                            self.st.lyrics_key = key;
-                            jobs::lyrics(&self.link, tr.title.clone(), tr.artist.clone());
-                        }
-                    }
+                if self.lyrics_wanted() {
+                    self.want_lyrics();
                 }
             }
             Msg::MusicTrack(t) => {
@@ -1136,20 +1164,17 @@ impl App {
                             }
                             None => st.cover = None,
                         }
-                        if st.lyrics_on && !track.title.starts_with("Loading:") {
-                            let key = format!("{} - {}", track.title, track.artist);
-                            if st.lyrics_key != key {
-                                st.lyrics.clear();
-                                st.lyrics_key = key;
-                                jobs::lyrics(&self.link, track.title.clone(), track.artist.clone());
-                            }
-                        }
                         st.track = Some(track);
                         self.dirty |= topic::MEDIA;
+                        if self.lyrics_wanted() {
+                            self.want_lyrics();
+                        }
                     }
                     None => {
                         st.track = None;
                         st.cover = None;
+                        st.lyrics_pending = false;
+                        st.lyrics_key.clear();
                         self.tune();
                         self.dirty |= topic::MEDIA;
                     }
@@ -1435,9 +1460,12 @@ impl App {
             }
             Msg::Yt(yt_msg) => self.handle_yt(yt_msg),
             Msg::Lyrics(key, lines) => {
-                st.lyrics_key = key;
-                st.lyrics = lines;
-                self.dirty |= topic::MEDIA;
+                // A late answer for a track that has already changed is not this track's lyrics.
+                if st.lyrics_key == key {
+                    st.lyrics = lines;
+                    st.lyrics_pending = false;
+                    self.dirty |= topic::MEDIA;
+                }
             }
             Msg::Wallhaven(v, append, has_more) => {
                 st.wall_loading = false;
@@ -2068,6 +2096,7 @@ impl App {
             What::Clock | What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
+            What::Music | What::Lyrics => Island::Music,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -2128,6 +2157,10 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        if what == What::Lyrics {
+            // A peek is never pinned: only a click on the music island keeps the sheet.
+            self.st.lyrics_pinned = false;
+        }
         self.shown.panel = Some(Panel { what, monitor, from });
         self.sort_top();
         self.shown.tip = None;
@@ -2171,6 +2204,14 @@ impl App {
             What::Music => {
                 self.set_field(Some(Field::Music));
                 self.ensure_yt();
+                if self.st.yt_tab == MusicTab::Lyrics {
+                    self.want_lyrics();
+                    self.yt_fetch_current_lyrics();
+                }
+            }
+            What::Lyrics => {
+                self.want_lyrics();
+                self.yt_fetch_current_lyrics();
             }
             What::Home | What::Clock => {
                 self.st.day = self.st.today();
@@ -2256,6 +2297,7 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
         self.focus = None;
         self.soft = false;
+        self.st.lyrics_pinned = false;
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
@@ -2642,6 +2684,7 @@ impl App {
             self.st.cover = None;
             self.st.lyrics.clear();
             self.st.lyrics_key.clear();
+            self.st.lyrics_pending = false;
             self.dirty |= topic::MEDIA | topic::PILL | topic::VIEW;
         } else if was.bar.yt_music_widget && !now.bar.yt_music_widget {
             if let Some(yt) = self.yt.take() {
@@ -2657,6 +2700,7 @@ impl App {
             self.st.yt_queue.clear();
             self.st.yt_lyrics = None;
             self.st.yt_lyrics_uri.clear();
+            self.st.yt_lyrics_pending = false;
             self.st.yt_loading = false;
             self.st.yt_searching = false;
             self.st.yt_error = None;
@@ -2795,13 +2839,50 @@ impl App {
         }
     }
 
-    pub(crate) fn yt_fetch_current_lyrics(&mut self) {
-        let Some(track) = self.st.yt_track.clone() else { return };
-        if self.st.yt_lyrics_uri == track.uri && self.st.yt_lyrics.is_some() {
+    /// Whether the lyrics of what Windows is playing are worth having right now.
+    fn lyrics_wanted(&self) -> bool {
+        if self.st.lyrics_on {
+            return true;
+        }
+        match self.shown.panel.as_ref().map(|p| &p.what) {
+            Some(What::Lyrics) => true,
+            Some(What::Music) => self.st.yt_tab == MusicTab::Lyrics,
+            _ => false,
+        }
+    }
+
+    /// Ask for the lyrics of what Windows is playing through SMTC, once per track while they are wanted.
+    pub(crate) fn want_lyrics(&mut self) {
+        // YouTube Music has its own lyrics; the rest of the app asks SMTC only when nothing comes from it.
+        if self.st.yt_track.is_some() {
             return;
         }
-        let artist = track.artists.join(", ");
-        if let Some(yt) = self.ensure_yt() {
+        let Some(t) = self.st.track.as_ref() else { return };
+        if t.title.is_empty() || t.title.starts_with("Loading:") {
+            return;
+        }
+        let key = format!("{} - {}", t.title, t.artist);
+        if self.st.lyrics_key == key {
+            return;
+        }
+        self.st.lyrics.clear();
+        self.st.lyrics_key = key;
+        self.st.lyrics_pending = true;
+        crate::jobs::lyrics(&self.link, t.title.clone(), t.artist.clone());
+    }
+
+    pub(crate) fn yt_fetch_current_lyrics(&mut self) {
+        let Some(track) = self.st.yt_track.clone() else { return };
+        if self.st.yt_lyrics_uri == track.uri && (self.st.yt_lyrics.is_some() || self.st.yt_lyrics_pending) {
+            return;
+        }
+        if self.ensure_yt().is_none() {
+            return;
+        }
+        self.st.yt_lyrics_uri = track.uri.clone();
+        self.st.yt_lyrics_pending = true;
+        if let Some(yt) = &self.yt {
+            let artist = track.artists.join(", ");
             yt.fetch_lyrics(track.uri, track.name, artist, track.album, track.duration_ms);
         }
     }
@@ -2826,6 +2907,12 @@ impl App {
                     self.st.yt_track = Some(track);
                     self.st.yt_loading = false;
                     self.st.yt_error = None;
+                    if self.st.yt_lyrics_uri != uri {
+                        // Another song: the old lines are not its own, and an old answer is on its way out.
+                        self.st.yt_lyrics = None;
+                        self.st.yt_lyrics_uri.clear();
+                        self.st.yt_lyrics_pending = false;
+                    }
                     if new_cover {
                         self.st.yt_cover = None;
                         if let Some(url) = cover_url {
@@ -2834,9 +2921,8 @@ impl App {
                             }
                         }
                     }
-                    if self.st.yt_tab == MusicTab::Lyrics {
-                        self.yt_fetch_current_lyrics();
-                    }
+                    // The pill sings the current line too, so every new song asks for its lyrics.
+                    self.yt_fetch_current_lyrics();
                     self.dirty |= topic::MEDIA | topic::VIEW;
                 }
                 PlayerEvent::Playing { position_ms } => {
@@ -2858,6 +2944,9 @@ impl App {
                     self.st.yt_loading = false;
                     self.st.yt_track = None;
                     self.st.yt_cover = None;
+                    self.st.yt_lyrics = None;
+                    self.st.yt_lyrics_uri.clear();
+                    self.st.yt_lyrics_pending = false;
                     self.st.yt_position_ms = 0;
                     self.st.yt_duration_ms = 0;
                     self.dirty |= topic::MEDIA;
@@ -2910,10 +2999,9 @@ impl App {
             YtMsg::Lyrics { uri, lyrics } => {
                 if self.st.yt_track.as_ref().is_some_and(|t| t.uri == uri) {
                     self.st.yt_lyrics_uri = uri;
-                    match lyrics {
-                        Ok(l) => self.st.yt_lyrics = l,
-                        Err(e) => self.st.yt_error = Some(e),
-                    }
+                    self.st.yt_lyrics_pending = false;
+                    // A lyric lookup that fails is not a playback error: the pill simply shows the title.
+                    self.st.yt_lyrics = lyrics.unwrap_or(None);
                     self.dirty |= topic::MEDIA | topic::VIEW;
                 }
             }

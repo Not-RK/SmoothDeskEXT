@@ -84,6 +84,8 @@ pub fn draw(ui: &mut Ui) {
             };
             if count > 0 {
                 ui.out.body = Some((a, count as f32 * LYRIC_ROW));
+            } else if st.yt_lyrics_pending || st.yt_track.is_none() && st.lyrics_pending {
+                ui.empty(a, g::TEXT, "Finding lyrics.", "Synced lyrics from LRCLIB");
             } else {
                 ui.empty(a, g::TEXT, "No lyrics available", "Play a track to load synced lyrics");
             }
@@ -254,28 +256,24 @@ pub fn body(ui: &mut Ui) {
             }
         }
         MusicTab::Lyrics => {
-            if let Some(lyrics) = &st.yt_lyrics {
-                let cur = lyrics.current_line(st.yt_now_ms());
-                for (i, line) in lyrics.lines.iter().enumerate() {
-                    let r = a.cut_top(LYRIC_ROW);
-                    let active = cur == Some(i);
-                    let col = if active { c.accent } else { c.text.alpha(0.78) };
-                    let weight = if active { 600 } else { 400 };
-                    ui.text(&line.text, r.inset(6.0, 2.0), 13.0, weight, col);
-                }
+            use crate::views::lyrics::{karaoke, Lines};
+            let (lines, now, dur) = if let Some(l) = &st.yt_lyrics {
+                (Lines::Yt(l), st.yt_now_ms() as f64 / 1000.0, st.yt_duration_ms as f64 / 1000.0)
             } else if st.yt_track.is_none() && !st.lyrics.is_empty() {
-                let now = st.track.as_ref().map_or(0.0, |t| t.now());
-                let cur = if st.lyrics[0].time < 0.0 {
-                    None
+                let (now, dur) = st.track.as_ref().map_or((0.0, 0.0), |t| (t.now(), t.duration));
+                (Lines::Smtc(&st.lyrics), now, dur)
+            } else {
+                return;
+            };
+            let cur = lines.index_at(now);
+            for i in 0..lines.len() {
+                let r = a.cut_top(LYRIC_ROW);
+                let Some(text) = lines.text(i) else { continue };
+                let inner = r.inset(6.0, 2.0);
+                if cur == Some(i) {
+                    karaoke(ui, text, inner, 14.0, 650, c.accent.alpha(0.35), c.accent, lines.progress(i, now, dur));
                 } else {
-                    st.lyrics.iter().rposition(|l| l.time <= now)
-                };
-                for (i, line) in st.lyrics.iter().enumerate() {
-                    let r = a.cut_top(LYRIC_ROW);
-                    let active = cur == Some(i);
-                    let col = if active { c.accent } else { c.text.alpha(0.78) };
-                    let weight = if active { 600 } else { 400 };
-                    ui.text(&line.text, r.inset(6.0, 2.0), 13.0, weight, col);
+                    ui.text(text, inner, 13.0, 400, c.text.alpha(0.78));
                 }
             }
         }

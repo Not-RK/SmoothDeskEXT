@@ -172,7 +172,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h.min(a.w) / 2.0, whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
+        // On the music island a right click opens the Music Hub; the bar menu is on the rest.
+        s.alt = if i == Island::Music { Act::Open(What::Music) } else { Act::Open(What::Menu(Menu::Bar)) };
         // A pill does not turn grey under the pointer.
         s.glow = None;
         s.detail = detail(st, i);
@@ -257,7 +258,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             } else {
                 "Music".into()
             };
-            Some((tip, Act::Toggle(What::Music)))
+            Some((tip, Act::LyricsPeek))
         }
         Island::Status | Island::Apps | Island::Tray | Island::ShowDesktop => None,
     }
@@ -726,14 +727,31 @@ pub fn music_island(f: &mut Flow, st: &State, title: &str, artist: &str, app: Op
         }
     });
     f.gap(8.0);
-    let w = f.sh.measure(title, 12.5, 600, None).0.max(f.sh.measure(artist, 11.0, 400, None).0).ceil() + 2.0;
-    let shown = w.clamp(56.0, 190.0);
+    // While a song with timed lyrics plays, the island sings its current line instead of its title.
+    let lyric = if playing { crate::views::lyrics::now(st).and_then(|n| n.current()) } else { None };
+    let (shown, mini) = if let Some(cur) = &lyric {
+        let mini = if artist.is_empty() { title.to_string() } else { format!("{title} · {artist}") };
+        let w = f.sh.measure(&mini, 9.5, 500, None).0.max(f.sh.measure(cur.text.trim(), 12.0, 650, None).0).ceil() + 2.0;
+        (w.clamp(96.0, 260.0), Some(mini))
+    } else {
+        let w = f.sh.measure(title, 12.5, 600, None).0.max(f.sh.measure(artist, 11.0, 400, None).0).ceil() + 2.0;
+        (w.clamp(56.0, 190.0), None)
+    };
     f.add(shown, |ui, r| {
+        if let (Some(cur), Some(mini)) = (&lyric, &mini) {
+            ui.p.clip(r);
+            let (_, mh) = ui.p.shared().measure(mini, 9.5, 500, None);
+            let mr = rect(r.x, r.y + 3.0 + ((14.0 - mh) * 0.5).max(0.0), r.w, mh.max(12.0));
+            ui.p.text(mini, mr, Ui::style(9.5, 500, c.text.alpha(0.52), Align::Left));
+            crate::views::lyrics::karaoke(ui, cur.text.trim(), rect(r.x, r.y + 17.0, r.w, 20.0), 12.0, 650, c.text.alpha(0.32), c.text, cur.progress);
+            ui.p.unclip();
+            return;
+        }
         let full = ui.p.measure(title, 12.5, 600);
         let (tr_r, ar_r) = if artist.is_empty() {
             (r, None)
         } else {
-            (rect(r.x, 4.0, r.w, 17.0), Some(rect(r.x, 20.0, r.w, 15.0)))
+            (rect(r.x, r.y + 4.0, r.w, 17.0), Some(rect(r.x, r.y + 20.0, r.w, 15.0)))
         };
         let style = Ui::style(12.5, 600, c.text, Align::Left);
         if full > r.w && st.cfg.look.marquee && st.look.animations {

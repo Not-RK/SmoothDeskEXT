@@ -104,6 +104,15 @@ impl App {
                 }
             }
             Act::Close => self.close(true),
+            // Clicking the music island pins the lyric sheet that hovering only peeks at, or lets a pinned one go.
+            Act::LyricsPeek => {
+                if self.panel() == Some(&What::Lyrics) && !self.soft {
+                    self.close(true);
+                } else {
+                    self.st.lyrics_pinned = true;
+                    self.open(What::Lyrics, Some(at.monitor), Some(at.from));
+                }
+            }
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
@@ -554,6 +563,7 @@ impl App {
                 self.st.yt_queue.clear();
                 self.st.yt_lyrics = None;
                 self.st.yt_lyrics_uri.clear();
+                self.st.yt_lyrics_pending = false;
                 self.dirty |= topic::MEDIA | topic::VIEW;
             }
             Act::YtQueue(uri) => {
@@ -570,6 +580,7 @@ impl App {
                 self.st.yt_tab = tab;
                 if tab == MusicTab::Lyrics {
                     self.yt_fetch_current_lyrics();
+                    self.want_lyrics();
                 }
                 self.dirty |= topic::MEDIA | topic::VIEW;
             }
@@ -577,6 +588,7 @@ impl App {
                 self.st.yt_tab = if self.st.yt_tab == MusicTab::Lyrics { MusicTab::Results } else { MusicTab::Lyrics };
                 if self.st.yt_tab == MusicTab::Lyrics {
                     self.yt_fetch_current_lyrics();
+                    self.want_lyrics();
                 }
                 self.dirty |= topic::MEDIA | topic::VIEW;
             }
@@ -584,14 +596,7 @@ impl App {
             Act::ToggleLyrics => {
                 self.st.lyrics_on ^= true;
                 if self.st.lyrics_on {
-                    if let Some(t) = &self.st.track {
-                        let key = format!("{} - {}", t.title, t.artist);
-                        if self.st.lyrics_key != key {
-                            self.st.lyrics.clear();
-                            self.st.lyrics_key = key;
-                            crate::jobs::lyrics(&self.link, t.title.clone(), t.artist.clone());
-                        }
-                    }
+                    self.want_lyrics();
                 }
                 self.dirty |= topic::MEDIA;
             }
