@@ -378,7 +378,7 @@ fn rows(l: &mut List, p: Page) {
                 l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             }
             if !p.fixed() && !st.installed {
-                l.button(tr("Install Smooth Desktop"), tr("Copies it to your programs and adds it to Start and to Installed apps"), tr("Install"), Act::Install);
+                l.button("Install SmoothDeskEXT", "Copies it to your programs and adds it to Start and to Installed apps", "Install", Act::Install);
             }
             l.switch(tr("Permanent mode"), if p.busy { tr("Windows asks for permission") } else { tr("Stops Explorer at sign-in to save RAM and CPU") }, p.on, Act::Permanent(!p.on));
             if p.fixed() {
@@ -478,14 +478,14 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), if cfg.bar.edge.upright() { tr("Maximised windows end beside it") } else { tr("Maximised windows end above it") }, cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+                Hide::Never => l.toggle(tr("Keep space for the bar"), if cfg.bar.edge.upright() { "Maximised windows end beside it" } else { tr("Maximised windows end above it") }, cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             let edge_label = match cfg.bar.edge {
                 Edge::Bottom => tr("Gap below the bar"),
                 Edge::Top => tr("Gap above the bar"),
-                _ => tr("Gap beside the bar"),
+                _ => "Gap beside the bar",
             };
             l.gap_slider(edge_label, cfg.bar.edge_gap, Slide::EdgeGap);
             if cfg.bar.hide == Hide::Never && cfg.bar.reserve_space {
@@ -581,7 +581,7 @@ fn rows(l: &mut List, p: Page) {
                 let (first, last) = if cfg.bar.edge.upright() { (tr("Top"), tr("Bottom")) } else { (tr("Left"), tr("Right")) };
                 let at = cfg.bar.desktop_at();
                 let to = |name: &str, x: DesktopAt| (name.to_string(), at == x, Act::Set(Rc::new(move |c| c.bar.show_desktop = Some(x))));
-                l.choose(tr("Show desktop"), tr("In the row, or in a corner of the screen"), &[to(first, DesktopAt::Start), to(tr("In the row"), DesktopAt::Row), to(last, DesktopAt::End)]);
+                l.choose(tr("Show desktop"), "In the row, or in a corner of the screen", &[to(first, DesktopAt::Start), to("In the row", DesktopAt::Row), to(last, DesktopAt::End)]);
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
