@@ -137,6 +137,8 @@ struct Head {
 struct Texts {
     one: HashMap<&'static str, &'static str>,
     forms: HashMap<&'static str, Vec<&'static str>>,
+    /// From the translation to the English text, for those who search in English.
+    back: OnceLock<HashMap<&'static str, &'static str>>,
 }
 
 fn list(v: &'static str) -> Vec<&'static str> {
@@ -204,7 +206,7 @@ impl Head {
 impl Texts {
     fn parse(source: &'static str) -> Texts {
         let (forms, one): (Vec<_>, Vec<_>) = lines(source, false).partition(|(k, _)| k.contains('|'));
-        Texts { one: one.into_iter().collect(), forms: forms.into_iter().map(|(k, v)| (k, list(v))).collect() }
+        Texts { one: one.into_iter().collect(), forms: forms.into_iter().map(|(k, v)| (k, list(v))).collect(), back: OnceLock::new() }
     }
 }
 
@@ -297,9 +299,11 @@ pub fn decimal_comma() -> bool {
 pub fn tr(en: &'static str) -> &'static str {
     current().texts().one.get(en).copied().unwrap_or(en)
 }
-/// The English text behind a translation, so settings can be found in English in any language.
-pub fn english(s: &str) -> Option<&'static str> {
-    current().texts().one.iter().find(|(_, v)| **v == s).map(|(k, _)| *k)
+/// What a text of the language in use says in English, for those who read about something in English.
+pub fn english(text: &str) -> Option<&'static str> {
+    let t = current().texts();
+    t.back.get_or_init(|| t.one.iter().map(|(en, t)| (*t, *en)).collect()).get(text).copied()
+}
 }
 /// Whether every language other than English has this text.
 pub fn known(en: &str) -> bool {

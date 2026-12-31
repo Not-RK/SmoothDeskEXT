@@ -19,7 +19,7 @@ use windows::core::*;
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
 
-/// The letter that was typed last, coming in beside the text that is already there.
+/// The letter that was typed last, fading in beside the text that is already there.
 struct Fresh {
     of: Letter,
     layer: Layer,
@@ -49,15 +49,14 @@ fn letter(cx: &Cx, kids: &VisualCollection, now: &mut Option<Fresh>, want: Optio
     let off = (r.x - left) / k;
     layer.paint(l.at.w + off, l.at.h, k, |p| p.text(&l.text, rect(off - l.before, 0.0, l.before + l.at.w + 1000.0, l.at.h), l.style))?;
     layer.visual.SetOffset(Vector3 { X: left, Y: top, Z: 0.0 })?;
-    let (soon, spring) = (cx.motion.content_in(), cx.motion.follow());
-    fade(&layer.visual, Some(0.0), 1.0, soon, Duration::ZERO)?;
-    go(&layer.visual, h!("Offset.X"), Some(left + (7.0 * k).round()), left, spring.map(|s| Spring::new(s.omega * 1.4, 1.0)), Duration::ZERO)?;
+    // It stays where it belongs and only becomes visible: a letter that moves draws the eye away from the word.
+    fade(&layer.visual, Some(0.15), 1.0, cx.motion.content_in().mul_f32(0.8), Duration::ZERO)?;
     *now = Some(Fresh { of: l.clone(), layer });
     Ok(())
 }
 /// How the caret follows what is typed.
 fn quick(m: Motion) -> Option<Spring> {
-    m.follow().map(|s| Spring::new(s.omega * 1.8, 1.0))
+    m.follow().map(|s| Spring::new(s.omega * 3.2, 1.0))
 }
 
 /// What painting needs to know.

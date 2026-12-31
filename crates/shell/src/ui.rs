@@ -157,7 +157,7 @@ impl PartialEq for Drawn {
     }
 }
 
-/// The end of a text field with the letter that was just typed. It is not painted with the rest, but comes in by itself.
+/// The end of a text field with the letter that was just typed. It is not painted with the rest, but fades in by itself.
 #[derive(Clone, PartialEq)]
 pub struct Letter {
     pub id: u32,
@@ -377,7 +377,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         };
         // Keep the caret in view.
         let shift = (caret - a.w + 4.0).max(0.0);
-        // The letter that was just typed is left to the compositor, which lets it slide in.
+        // The letter that was just typed is left to the compositor, which lets it fade in.
         let new = self.st.typed.filter(|t| on && t.0 == f && shift == 0.0 && preedit.is_none() && marked.is_none() && t.1 + 1 == shown.chars().count());
         let new = new.map(|(_, from, id)| (x(from), id));
         self.out.edits.push((f, rect(a.x - shift, a.y, a.w + shift, a.h), size));
