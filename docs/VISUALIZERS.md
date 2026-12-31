@@ -12,6 +12,25 @@ SmoothDeskEXT ships with 9 built-in visualizer styles (`Glow`, `Bars`, `Wave`, `
 
 When the folder has no valid themes, SmoothDeskEXT writes `example-neon-rings.json` there for you.
 
+## Coordinate system and visibility (read first)
+
+The visualizer draws on a full-screen overlay behind your windows, and the taskbar is a row of glass pills. Every expression sees the pill row like this:
+
+```text
+left ................ cx ................ right
+                     top
+                      |  pill row (glass pills + icons)
+                     bottom
+```
+
+- `left`, `right`, `top`, `bottom` are the outer edges of the pill row, `cx`/`cy` are its centre, `span` is `right - left`, and `scale` is the DPI scale (always multiply pixel sizes by `scale`).
+- `x` and `y` are the **top-left corner** of a shape.
+- `behind: true` draws your layers **under the pill glass**. Anything inside the pill row (`top..bottom`) is covered by the pills and looks invisible. For a **bottom bar** the visible area is **above** the pills (`y` smaller than `top`); for a **top bar** it is **below** them (`y` larger than `bottom`). The built-in `Bars` style, for example, puts bars at `y = top - 5 * scale - h`.
+- `behind: false` draws layers **on top of** the pills and icons. This is always visible, but it can cover icons or text, so keep shapes small or translucent, or place them just outside the pill row.
+- Layers draw in array order: the first layer is at the back, the last is at the front.
+
+Rule of thumb: **never centre layers on `cy` when `behind` is `true`** - that is the most common reason a perfectly valid theme shows nothing.
+
 ## Theme file format
 
 A theme is a single JSON object. Every field is optional except `name` is recommended (it falls back to the file name).
@@ -20,7 +39,7 @@ A theme is a single JSON object. Every field is optional except `name` is recomm
 |---|---|---|---|
 | `name` | string | file name | Shown in the theme picker. |
 | `base` | string | `"bars"` | Base drawing mode: `glow`, `bars`, `wave`, `border`, `rings`, `mirror`, `dots`, `spark`. Used when `layers` is empty. |
-| `behind` | bool | `false` | `true` draws behind the taskbar pills, `false` draws on top. |
+| `behind` | bool | `false` | `true` draws under the taskbar pills (place layers above `top` for a bottom bar / below `bottom` for a top bar, see [Coordinate system and visibility](#coordinate-system-and-visibility-read-first)), `false` draws on top of the pills. |
 | `alpha` | number | `0.88` | Base opacity, clamped to `0.05..1.0`. |
 | `color` | string | `""` (follow album/accent colour) | Optional `#rrggbb` colour override. |
 | `count` | integer | `24` | Bar count for bar-like bases, clamped to `4..64`. |
@@ -78,7 +97,7 @@ Anything else (unknown names, quotes, function calls outside the list) makes the
       "shape": "ring",
       "repeat": 5,
       "x": "left + (i + 0.5) * (span / n) - (16 + 28 * b0) * scale / 2",
-      "y": "cy - (16 + 28 * b0) * scale / 2",
+      "y": "top - 6 * scale - (16 + 28 * b0) * scale",
       "w": "(16 + 28 * b0) * scale",
       "h": "(16 + 28 * b0) * scale",
       "stroke": "(1.5 + 3 * b1) * scale",
@@ -105,7 +124,7 @@ Anything else (unknown names, quotes, function calls outside the list) makes the
 {
   "name": "Pulse Dots",
   "base": "dots",
-  "behind": false,
+  "behind": true,
   "alpha": 0.9,
   "color": "#7aa2f7",
   "layers": [
@@ -113,7 +132,7 @@ Anything else (unknown names, quotes, function calls outside the list) makes the
       "shape": "circle",
       "repeat": 9,
       "x": "left + (i + 0.5) * (span / n) - (8 + 14 * b0) * scale / 2",
-      "y": "cy - (8 + 14 * b0) * scale / 2",
+      "y": "top - 6 * scale - (8 + 14 * b0) * scale",
       "w": "(8 + 14 * b0) * scale",
       "h": "(8 + 14 * b0) * scale",
       "alpha": 0.85
@@ -137,6 +156,42 @@ Anything else (unknown names, quotes, function calls outside the list) makes the
   "layers": []
 }
 ```
+
+## Prompt for AI theme generators
+
+Paste this when asking an AI (Claude, ChatGPT, etc.) to write a theme, so the result is actually visible on the bar:
+
+```text
+Write a SmoothDeskEXT music visualizer theme as one JSON object (no comments, no trailing commas, no markdown).
+
+Fields: name (string), base ("bars"), behind (bool), alpha (0.05..1.0), color ("#rrggbb" or ""), layers (array, max 16).
+Each layer: shape ("rect" | "circle" | "ring"), repeat (1..48), x, y, w, h, optional radius (rect only), optional stroke (ring only), alpha (0.05..1.0), color ("#rrggbb" or "").
+x, y, w, h, radius, stroke are expression strings (max 256 characters each), not numbers.
+
+Expression rules:
+- Variables: b0 b1 b2 b3 b4 (audio bands 0..1), i (copy index), n (repeat), left right top bottom (pill-row edges), cx cy (pill-row centre), span (pill-row width), scale (DPI).
+- Operators: + - * / ( ) ,  Functions: abs min max clamp sin cos sqrt pow floor ceil round. Nothing else; no quotes or unknown names.
+- Multiply every pixel size by scale. x/y are the shape's top-left corner.
+
+Visibility rules (critical):
+- The taskbar is a pill row between top and bottom; with "behind": true everything inside that row is hidden behind the pill glass.
+- With "behind": true, place every layer OUTSIDE the pill row: for a bottom taskbar use y = top - gap*scale - h (bars rise above the bar); for a top taskbar use y = bottom + gap*scale. Do NOT centre bars or rings on cy.
+- With "behind": false layers draw on top of the pills/icons; keep them small or translucent.
+- Layers draw in array order (first = back, last = front).
+
+Return only the JSON.
+```
+
+Common mistakes AI themes make (all avoidable with the rules above):
+
+| Mistake | Why it breaks |
+|---|---|
+| Bars at `y = cy - h/2` with `"behind": true` | Drawn inside the pill row, hidden behind the pill glass |
+| `y = cy - h` (bottom of bar at centre) | Still inside the pill row, only the top few pixels peek out |
+| CSS colours like `"rgba(...)"`, `"cyan"`, `"#fff"` | Only `#rrggbb` (or empty) is accepted; the theme is skipped with a warning |
+| `"h": 20` (number instead of string) | `h` must be an expression string, e.g. `"20 * scale"` |
+| Unknown names like `height`, `bar`, `bar_count`, `lerp` | Rejected by the expression validator; the theme is skipped |
+| Trailing commas or comments in JSON | Rejected as invalid JSON |
 
 ## Invalid themes
 
