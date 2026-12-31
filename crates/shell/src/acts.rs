@@ -386,6 +386,14 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
                 self.dirty |= topic::NET;
             }
+            Act::Link(name, on) => {
+                self.st.net.linking = Some(name.clone());
+                let _ = self.to.net.send(net::Cmd::Link(name, on));
+                self.dirty |= topic::NET;
+            }
+            Act::Prefer(name) => {
+                let _ = self.to.net.send(net::Cmd::Prefer(name));
+            }
             Act::Connect(ssid, ask) => {
                 if ask {
                     self.st.drafts.insert(Field::WifiPassword, TextBox::default());
@@ -867,7 +875,7 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
-            Field::Search | Field::Filter | Field::Clips | Field::Wallhaven => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Wallhaven | Field::Find => {}
             Field::Music => self.yt_search(text),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();

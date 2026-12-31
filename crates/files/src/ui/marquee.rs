@@ -101,16 +101,20 @@ pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool {
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
     if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return false; }
     let card = card_rect(r, fitted::rows_right(h, cr.right));
-    let width = SendMessageW(h, LVM_GETCOLUMNWIDTH, 0, 0) as i32;
-    if pt.x < width && pt.x > card.left + sc(48) {
-        let name = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|row| row.name.clone())));
-        if let Some(name) = name {
-            let text: Vec<u16> = name.encode_utf16().chain([0]).collect();
-            let len = SendMessageW(h, LVM_GETSTRINGWIDTHW, 0, text.as_ptr() as isize) as i32;
-            if len > 0 && pt.x > card.left + sc(48) + len { return false; }
-        }
-    }
     pt.x >= card.left && pt.x < card.right && pt.y >= card.top && pt.y < card.bottom
+}
+
+/// True on the empty part of the name column, behind the name. The row is all of its card for the pointer, a click and a
+/// double click; only a drag that starts here draws a selection box instead of carrying the file away.
+pub(crate) unsafe fn point_behind_name(h: HWND, pt: POINT) -> bool {
+    if !custom_rows(h) || pt.x >= SendMessageW(h, LVM_GETCOLUMNWIDTH, 0, 0) as i32 { return false; }
+    let mut ht: LVHITTESTINFO = std::mem::zeroed();
+    ht.pt = pt;
+    let Ok(i) = usize::try_from(SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize)) else { return false };
+    let Some(name) = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).filter(|r| !r.hdr).map(|r| r.name.clone()))) else { return false };
+    let text: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    let len = SendMessageW(h, LVM_GETSTRINGWIDTHW, 0, text.as_ptr() as isize) as i32;
+    len > 0 && pt.x > sc(CARD_X) + sc(48) + len
 }
 
 /// True when the client point is on a thumbnail grid item card; the gaps between the cards are margins.

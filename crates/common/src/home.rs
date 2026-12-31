@@ -23,6 +23,8 @@ pub struct Look {
     /// Is there glass at all, and how dark is it?
     pub glass: bool,
     pub tint: f32,
+    /// Corners are square there.
+    pub square: bool,
     /// Companion style override: 0 = Auto, 1 = Glass, 2 = Sakura, 3 = Lagoon, 4 = Ruby.
     pub style: u8,
 }

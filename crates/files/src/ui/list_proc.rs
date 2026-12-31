@@ -79,17 +79,6 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if matches!(m, WM_MOUSEMOVE | WM_MOUSEHOVER) && slide::moving(h) && !marquee_active(h) { return 0; }
     if m == WM_TIMER && wp == smooth_scroll::SMOOTH_TIMER { smooth_scroll::on_timer(h); return 0; }
     // keys that only go to another row: arrows, pages, both ends, and the first letters of a name
-    if m == WM_CHAR && wp > 32 && wp != 127 && !desk() && !searching() && GetFocus() == h
-        && !crate::this_pc(&crate::cur_dir()) && !crate::in_zip()
-        && windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(17) >= 0 {
-        crate::search_focus();
-        let edit = ST.with_borrow(|st| st.edit);
-        if GetFocus() == edit {
-            crate::finding::begin_filter();
-            SendMessageW(edit, m, wp, lp);
-            return 0;
-        }
-    }
     let goes = m == WM_CHAR && wp > 32 || m == WM_KEYDOWN && (0x21..=0x28).contains(&wp);
     if matches!(m, WM_DESTROY | WM_VSCROLL | WM_LBUTTONDOWN) || m == WM_KEYDOWN && (0x08..=0x7B).contains(&wp) && !(0x10..=0x12).contains(&wp) && !(0x30..=0x5A).contains(&wp) && !goes { smooth_scroll::cancel(h); }
     if m == WM_MOUSEWHEEL && marquee_active(h) { smooth_scroll::cancel(h); return wheel_in_drag(h, wp, lp); }
@@ -264,6 +253,18 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     }
     if m == WM_LBUTTONDOWN {
         if let Some(res) = range_sel::on_lbutton_down(h, wp, lp) { return res; }
+    }
+    // Windows slides the columns of the "List" view by itself, and for 200 ms with every turn of the wheel nothing else in
+    // the window gets its turn. A list that cannot be seen is moved at once.
+    if (goes || matches!(m, WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_HSCROLL | LVM_SCROLL | LVM_ENSUREVISIBLE)) && EDIT_ROW.get() < 0 && !desk()
+        && IsWindowVisible(h) != 0 && SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_LIST as isize
+    {
+        DefWindowProcW(h, WM_SETREDRAW, 0, 0);
+        let taken = if m == WM_KEYDOWN { range_sel::on_key_down(h, wp, lp) } else { None };
+        let result = taken.unwrap_or_else(|| DefSubclassProc(h, m, wp, lp));
+        DefWindowProcW(h, WM_SETREDRAW, 1, 0);
+        RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_FRAME | RDW_NOERASE);
+        return result;
     }
     if goes && EDIT_ROW.get() < 0 {
         if let (row_h, Some(_)) = smooth_scroll::scroll_metrics(h) {

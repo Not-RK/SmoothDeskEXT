@@ -27,6 +27,28 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// A row in which the island `mid` keeps its place, `off` from the middle of the screen, in a slot of at least `rest`.
+/// Those beside it follow outwards, so whatever changes its width moves only those further out. If one side
+/// has no room, the whole row gives way by as much as is missing.
+pub fn row_around<K: Copy>(items: &[Item<K>], mid: usize, off: f32, rest: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
+    let Some(m) = items.get(mid) else { return row(items, width, gap) };
+    let slot = m.w.max(rest);
+    let side = |i: &[Item<K>]| i.iter().map(|i| i.w + gap).sum::<f32>();
+    let (before, after) = (side(&items[..mid]), side(&items[mid + 1..]));
+    if before + slot + after > width - margin * 2.0 {
+        return row(items, width, gap);
+    }
+    let left = ((width - slot) / 2.0 + off).round().clamp(margin + before, width - margin - after - slot);
+    let mut x = left - before;
+    let mut out = Vec::with_capacity(items.len());
+    for (n, i) in items.iter().enumerate() {
+        let w = if n == mid { slot } else { i.w };
+        out.push(Placed { kind: i.kind, x: x + ((w - i.w) / 2.0).round(), w: i.w });
+        x += w + gap;
+    }
+    out
+}
+
 /// One island of a row takes a different width and the others make room for it. `hold` says which
 /// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {

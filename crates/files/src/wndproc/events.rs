@@ -61,7 +61,7 @@ pub(crate) unsafe fn dispatch_loop_key(msg: &MSG, list: HWND) -> bool {
             2
         } else if get(Action::ExplorerProperties).matches(mods, vk) {
             3
-        } else if vk == 0x26 && mods == MOD_ALT && !get(Action::ExplorerParent).is_none() && alt_up_free {
+        } else if get(Action::ExplorerParent).matches(mods, vk) || vk == 0x26 && mods == MOD_ALT && !get(Action::ExplorerParent).is_none() && alt_up_free {
             4
         } else if vk == 0x44 && mods == MOD_ALT && alt_d_free {
             5
@@ -133,11 +133,6 @@ pub(super) unsafe fn on_dirsize(h: HWND, wp: WPARAM) -> LRESULT {
 
 pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
     let (edit, list) = ST.with_borrow(|st| (st.edit, st.list));
-    if crate::finding::end_filter() {
-        if wp == 27 || GetWindowTextLengthW(edit) == 0 { load(h, cur_dir()); }
-        SetFocus(list);
-        return 0;
-    }
     if wp == 13 {
         let mut buf = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
         let n = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32) as usize;

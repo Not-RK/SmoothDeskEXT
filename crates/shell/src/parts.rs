@@ -106,9 +106,15 @@ fn look() -> home::Look {
         accent: byte(accent.r) | byte(accent.g) << 8 | byte(accent.b) << 16,
         glass: sys.transparency && cfg.look.glass != smooth_core::config::Glass::Solid,
         tint: cfg.look.tint,
+        square: square(&cfg.look),
         style,
         lang: Lang::parse(smooth_core::i18n::resolve(&cfg.general.language, sys.language)),
     }
+}
+
+/// Windows knows only round and square corners for a window, so from here on they are square.
+pub fn square(look: &smooth_core::config::Look) -> bool {
+    look.corners < 35.0
 }
 
 /// The colour the bar has now, which may come from the wallpaper. The windows take it from here.

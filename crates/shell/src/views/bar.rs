@@ -60,11 +60,19 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
+pub fn pill_h(st: &State) -> f32 {
+    if st.cfg.bar.same_height { H } else { PILL_H }
+}
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
         Pill::Toast => 62.0,
-        _ => PILL_H,
+        _ => pill_h(st),
     }
+}
+pub fn rest(st: &State, sh: &Shared) -> f32 {
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: pill_h(st) };
+    pill(&mut f, st);
+    f.x
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);

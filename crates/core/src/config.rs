@@ -171,6 +171,8 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    /// How round the corners of islands, buttons, panels, menus and windows are, in per cent. At 0 they are square.
+    pub corners: f32,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// `#rrggbb`; empty follows the wallpaper.
@@ -194,6 +196,10 @@ pub struct Bar {
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
+    /// The islands stay where they are: the pill does not move, and one that grows moves only those outside of it.
+    pub locked: bool,
+    /// Every island on the bar is as tall as the tallest one.
+    pub same_height: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -328,6 +334,7 @@ impl Default for Look {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            corners: 100.0,
             tint: 0.62,
             accent: String::new(),
             font: String::new(),
@@ -349,6 +356,8 @@ impl Default for Bar {
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
+            locked: false,
+            same_height: false,
             hide: Hide::Never,
             reserve_space: true,
             work_area_gap: 8,
@@ -460,6 +469,7 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.corners = if self.look.corners.is_finite() { self.look.corners.clamp(0.0, 100.0).round() } else { 100.0 };
         self.bar.work_area_gap = self.bar.work_area_gap.min(Bar::GAP_MAX);
         self.bar.edge_gap = self.bar.edge_gap.min(Bar::GAP_MAX);
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };

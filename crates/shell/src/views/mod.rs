@@ -169,7 +169,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), st.folder_view.clone().unwrap_or_default()),
-        What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Settings(p) => ("settings".into(), format!("{p:?}{}", settings::finding(st))),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }

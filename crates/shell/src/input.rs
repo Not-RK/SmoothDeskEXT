@@ -163,7 +163,7 @@ impl App {
                         self.grab = Grab::SheetResize { right, bottom, start: (px, py), orig: (r.w, r.h), pos: (r.x, r.y) };
                         self.resize_sheet(n, x, y);
                     }
-                    (Slot::Bar(i), _) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), _) if far > ISLAND_DRAG && self.shown.panel.is_none() && !self.st.cfg.bar.locked => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -638,6 +638,7 @@ impl App {
                 }
             }
             Slide::Tint => self.set_tint(0.3 + 0.65 * v),
+            Slide::Corners => self.set(|c| c.look.corners = (v * 100.0).round()),
             Slide::WorkAreaGap => self.set(|c| c.bar.work_area_gap = (f32::from(Bar::GAP_MAX) * v).round() as u8),
             Slide::EdgeGap => self.set(|c| c.bar.edge_gap = (f32::from(Bar::GAP_MAX) * v).round() as u8),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
@@ -791,6 +792,7 @@ impl App {
             What::Start | What::Find => Some(Field::Search),
             What::Music => Some(Field::Music),
             What::Clips => Some(Field::Clips),
+            What::Settings(_) => Some(Field::Find),
             _ => None,
         }
     }
@@ -962,7 +964,7 @@ impl App {
             }
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Find) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -977,6 +979,12 @@ impl App {
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
+            VK_F if ctrl && !menu && matches!(self.panel(), Some(What::Settings(_))) => {
+                self.set_field(Some(Field::Find));
+                self.show_focus(None);
+                self.dirty |= topic::EDIT;
+                return;
+            }
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {

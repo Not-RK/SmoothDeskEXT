@@ -120,6 +120,13 @@ pub fn as_url(q: &str) -> Option<String> {
     (host.contains('.') && !host.starts_with('.') && !host.contains('@') && port.parse::<u16>().is_ok() && known.contains(&tld.as_str())).then(|| format!("https://{q}"))
 }
 
+/// Whether each word of `query` is somewhere in one of the texts. Letters count as in `score`: "ł" is found with "l".
+pub fn mentions(query: &str, texts: &[&str]) -> bool {
+    let plain = |t: &str| t.chars().map(fold).collect::<String>();
+    let texts: Vec<String> = texts.iter().map(|t| plain(t)).collect();
+    query.split_whitespace().map(plain).all(|w| texts.iter().any(|t| t.contains(&w)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

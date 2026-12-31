@@ -89,28 +89,6 @@ fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> Stri
     }
 }
 
-thread_local! {
-    static FILTER: std::cell::RefCell<Option<(PathBuf,Vec<Row>)>> = const { std::cell::RefCell::new(None) };
-}
-pub(crate) fn begin_filter() {
-    FILTER.with_borrow_mut(|f| *f = Some((cur_dir(), ST.with_borrow(|st| st.rows.iter().filter(|r| !r.hdr).cloned().collect()))));
-}
-pub(crate) fn end_filter() -> bool { FILTER.take().is_some() }
-pub(crate) fn filter_here(h: HWND, q: &str) {
-    let dir = cur_dir();
-    let needle = q.to_lowercase();
-    let rows = FILTER.with_borrow(|f| {
-        let (root,rows) = f.as_ref()?;
-        if *root != dir { return None; }
-        Some(rows.iter().filter(|r| r.name.to_lowercase().contains(&needle)).cloned().map(|mut r| {
-            r.name = root.join(&r.name).to_string_lossy().into_owned();
-            r.thumb = -2;
-            r.grp = -1;
-            r
-        }).collect())
-    });
-    if let Some(rows) = rows { prepare_search_list(h,q,rows,"","",false); }
-}
 fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &str, live: bool) {
     SEARCH_LIVE.store(live, Relaxed);
     ui::set_search(Some(q.to_string()));
@@ -138,8 +116,7 @@ fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &st
     list_view(list, false);
     unsafe { ui::measure_columns(list, false) };
 
-    put(list, LVM_DELETEALLITEMS, 0, 0);
-    put(list, LVM_SETITEMCOUNT, n, 0);
+    listing::all_new(list, n);
     unsafe { InvalidateRect(list, ptr::null(), 1) };
     details::refresh();
 }
