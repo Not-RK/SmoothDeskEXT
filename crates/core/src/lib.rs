@@ -10,6 +10,7 @@ pub mod edit;
 pub mod feeds;
 pub mod gesture;
 pub mod i18n;
+pub mod icontheme;
 pub mod ics;
 pub mod layout;
 pub mod looks;

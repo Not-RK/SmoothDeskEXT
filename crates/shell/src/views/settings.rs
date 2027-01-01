@@ -438,6 +438,17 @@ fn rows(l: &mut List, p: Page) {
             }
             accent(l);
             l.field(tr("Typeface"), "", Field::Font, "Segoe UI");
+            l.section("Icons");
+            let current = st.icon_themes.get(&cfg.bar.icon_theme).map(|t| t.name.clone()).unwrap_or_else(|| "Original icons".to_string());
+            l.select("Icon theme", "Replaces app icons and interface symbols from a theme pack", &current, Menu::IconTheme);
+            l.button("Icon theme folder", "Place Freedesktop icon themes in %LOCALAPPDATA%\\SmoothDeskEXT\\icon-themes, then click Reload", "Open folder", Act::IconThemeOpenFolder);
+            l.button("Icon themes", "Re-read all icon theme packs from the icon-themes folder", "Reload", Act::IconThemeReload);
+            if !st.icon_theme_errors.is_empty() {
+                let shown: Vec<String> = st.icon_theme_errors.iter().take(6).map(|(file, reason)| format!("{file}: {reason}")).collect();
+                let more = st.icon_theme_errors.len().saturating_sub(shown.len());
+                let suffix = if more > 0 { format!("; and {more} more") } else { String::new() };
+                l.note(&format!("Skipped {} invalid icon theme(s) - {}{}", st.icon_theme_errors.len(), shown.join("; "), suffix));
+            }
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));

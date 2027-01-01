@@ -80,6 +80,8 @@ pub enum Menu {
     VizStyle,
     /// The custom visualizer themes found in the visualizers folder.
     VizCustom,
+    /// The icon theme packs found in the icon-themes folder.
+    IconTheme,
     Start,
     Net,
     Sound,
@@ -330,6 +332,8 @@ pub enum Act {
     BarMusicExpand,
     VizReload,
     VizOpenFolder,
+    IconThemeReload,
+    IconThemeOpenFolder,
     AboutTip(usize),
     YtSearch,
     YtOpenSearch(String),
@@ -583,6 +587,10 @@ pub struct State {
     pub custom_vizs: Vec<(String, smooth_core::visualizer::CustomViz)>,
     /// Skipped theme files and why they were not valid (`file name`, reason).
     pub custom_viz_errors: Vec<(String, String)>,
+    /// Icon theme packs found in `%LOCALAPPDATA%\SmoothDeskEXT\icon-themes`.
+    pub icon_themes: smooth_core::icontheme::Themes,
+    /// Icon theme folders that could not be used (`folder name`, reason).
+    pub icon_theme_errors: Vec<(String, String)>,
     /// Bumped on reload so the overlay rebuilds the active custom theme.
     pub viz_version: u64,
     pub about_tip: Option<usize>,
@@ -783,6 +791,8 @@ impl State {
             bar_music_open: false,
             custom_vizs: vec![],
             custom_viz_errors: vec![],
+            icon_themes: Default::default(),
+            icon_theme_errors: vec![],
             viz_version: 0,
             about_tip: None,
             yt_tab: MusicTab::Home,
@@ -891,6 +901,14 @@ impl State {
         let (themes, errors) = smooth_core::visualizer::scan(&dir);
         self.custom_vizs = themes;
         self.custom_viz_errors = errors;
+    }
+    /// Re-read icon theme packs from `%LOCALAPPDATA%\SmoothDeskEXT\icon-themes`, keeping broken folders as errors.
+    pub fn reload_icon_themes(&mut self) {
+        let dir = smooth_platform::util::data_dir().join("icon-themes");
+        let _ = std::fs::create_dir_all(&dir);
+        let (themes, errors) = smooth_core::icontheme::Themes::scan(&dir);
+        self.icon_themes = themes;
+        self.icon_theme_errors = errors;
     }
     /// The chosen custom visualizer, or the first valid theme when the saved id is missing.
     pub fn active_custom_viz(&self) -> Option<&(String, smooth_core::visualizer::CustomViz)> {

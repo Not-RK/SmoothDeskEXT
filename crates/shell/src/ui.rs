@@ -268,6 +268,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         // On the same whole pixels as the highlight, or it would not be in its middle.
         let q = crate::surface::px(r, self.p.scale).scale(1.0 / self.p.scale);
         match glyph {
+            _ if self.p.themed(glyph) => self.p.icon_mid(glyph, q, size, col),
             g::CLOSE => self.p.cross(q.cx(), q.cy(), 5.0, 1.2, col),
             // The middle of a triangle is not the middle of its box.
             g::PLAY => self.p.icon(glyph, r, size, col),

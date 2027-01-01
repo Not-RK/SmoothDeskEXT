@@ -56,6 +56,17 @@ pub struct TextStyle {
 
 type Key = (u32, u16, Align, bool, bool);
 
+/// A themed drawing of one interface symbol, as the shell resolved it from an icon theme pack.
+#[derive(Clone, Debug)]
+pub struct GlyphArt {
+    pub w: u32,
+    pub h: u32,
+    /// With `tint`: one coverage byte per pixel, coloured by the call site. Otherwise premultiplied BGRA.
+    pub data: Vec<u8>,
+    /// A monochrome symbol, drawn in the colour the view asked for.
+    pub tint: bool,
+}
+
 /// Fonts; the same for every device.
 pub struct Shared {
     dwrite: IDWriteFactory,
@@ -71,6 +82,12 @@ pub struct Shared {
     shapes: RefCell<HashMap<char, Option<(ID2D1PathGeometry1, Rect)>>>,
     /// Texts that did not fit where they were drawn, once somebody asked for them.
     cut: RefCell<Option<std::collections::BTreeSet<String>>>,
+    /// Where themed symbols come from, when an icon theme is chosen. Empty: the icon font is used.
+    themed: RefCell<Option<Box<dyn Fn(char) -> Option<GlyphArt>>>>,
+    /// The art each glyph resolved to, `None` when the theme has none.
+    glyph_art: RefCell<HashMap<char, Option<Rc<GlyphArt>>>>,
+    /// Tinted copies of that art, by glyph and colour (red, green, blue, alpha; each 0..=255).
+    glyph_bitmaps: RefCell<HashMap<(char, u32, u32, u32, u32), Rc<Bitmap>>>,
 }
 
 /// The size of a line of text, by its text, size and weight.
@@ -93,8 +110,22 @@ impl Shared {
                 locale: Default::default(),
                 shapes: Default::default(),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
+                themed: Default::default(),
+                glyph_art: Default::default(),
+                glyph_bitmaps: Default::default(),
             })
         }
+    }
+    /// Use this resolver for interface symbols, and forget every symbol looked up before.
+    pub fn set_glyph_theme(&self, f: Option<Box<dyn Fn(char) -> Option<GlyphArt>>>) {
+        *self.themed.borrow_mut() = f;
+        self.glyph_art.borrow_mut().clear();
+        self.glyph_bitmaps.borrow_mut().clear();
+    }
+    /// Forget resolved symbol art, so sizes are asked for again (after the screen scale changed).
+    pub fn clear_glyphs(&self) {
+        self.glyph_art.borrow_mut().clear();
+        self.glyph_bitmaps.borrow_mut().clear();
     }
     /// Empty name: the system's own typeface.
     pub fn set_family(&self, name: &str) {
@@ -483,8 +514,100 @@ impl<'a> Painter<'a> {
     pub fn height(&self, s: &str, size: f32, weight: u16, w: f32) -> f32 {
         self.gfx.shared.measure(s, size, weight, Some(w)).1
     }
+    /// The themed drawing of `glyph`, resolved once and kept.
+    fn glyph_art(&self, glyph: char) -> Option<Rc<GlyphArt>> {
+        let sh = &self.gfx.shared;
+        if let Some(known) = sh.glyph_art.borrow().get(&glyph) {
+            return known.clone();
+        }
+        let art = sh.themed.borrow().as_ref().and_then(|f| f(glyph)).map(Rc::new);
+        sh.glyph_art.borrow_mut().insert(glyph, art.clone());
+        art
+    }
+    /// Whether the chosen icon theme draws this glyph itself.
+    pub fn themed(&self, glyph: char) -> bool {
+        self.glyph_art(glyph).is_some()
+    }
+    /// Draw `glyph` from the icon theme, centred in `a` and `size` tall, rotated clockwise around its centre.
+    /// Returns false when the theme has no such symbol, so the icon font's glyph can be used instead.
+    fn themed_icon(&self, glyph: char, a: Rect, size: f32, col: Color, degrees: f32) -> bool {
+        let Some(art) = self.glyph_art(glyph) else { return false };
+        if !self.sees(a) {
+            return true;
+        }
+        if art.w == 0 || art.h == 0 {
+            return true;
+        }
+        let key = (
+            glyph,
+            (col.r.clamp(0.0, 1.0) * 255.0).round() as u32,
+            (col.g.clamp(0.0, 1.0) * 255.0).round() as u32,
+            (col.b.clamp(0.0, 1.0) * 255.0).round() as u32,
+            (col.a.clamp(0.0, 1.0) * 255.0).round() as u32,
+        );
+        let known = self.gfx.shared.glyph_bitmaps.borrow().get(&key).cloned();
+        let bmp = match known {
+            Some(b) => b,
+            None => {
+                let mut data = vec![0u8; (art.w * art.h * 4) as usize];
+                if art.tint {
+                    let a = col.a.clamp(0.0, 1.0);
+                    let (rf, gf, bf) = (col.r.clamp(0.0, 1.0) * a, col.g.clamp(0.0, 1.0) * a, col.b.clamp(0.0, 1.0) * a);
+                    for (i, px) in data.chunks_exact_mut(4).enumerate() {
+                        let cov = art.data.get(i).copied().unwrap_or(0) as f32 / 255.0;
+                        px[0] = (bf * cov * 255.0).round() as u8;
+                        px[1] = (gf * cov * 255.0).round() as u8;
+                        px[2] = (rf * cov * 255.0).round() as u8;
+                        px[3] = (a * cov * 255.0).round() as u8;
+                    }
+                } else {
+                    let a = col.a.clamp(0.0, 1.0);
+                    if a >= 0.999 {
+                        let n = data.len().min(art.data.len());
+                        data[..n].copy_from_slice(&art.data[..n]);
+                    } else {
+                        for (out, src) in data.chunks_exact_mut(4).zip(art.data.chunks_exact(4)) {
+                            for k in 0..4 {
+                                out[k] = (src[k] as f32 * a).round() as u8;
+                            }
+                        }
+                    }
+                }
+                let made = Bitmap::new(art.w, art.h, data);
+                let mut map = self.gfx.shared.glyph_bitmaps.borrow_mut();
+                if map.len() >= 768 {
+                    map.clear();
+                }
+                map.insert(key, made.clone());
+                made
+            }
+        };
+        let Some(img) = self.upload(&bmp) else { return true };
+        let (bw, bh) = (bmp.w as f32, bmp.h as f32);
+        let k = size / bw.max(bh);
+        let to = if degrees == 0.0 {
+            Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: a.cx() - bw * k / 2.0, M32: a.cy() - bh * k / 2.0 }
+        } else {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let (cx, cy) = (bw / 2.0, bh / 2.0);
+            let (m11, m12, m21, m22) = (k * cos, k * sin, -k * sin, k * cos);
+            Matrix3x2 { M11: m11, M12: m12, M21: m21, M22: m22, M31: a.cx() - (cx * m11 + cy * m21), M32: a.cy() - (cx * m12 + cy * m22) }
+        };
+        unsafe {
+            let mut was = Matrix3x2::default();
+            self.dc.GetTransform(&mut was);
+            self.dc.SetTransform(&(to * was));
+            let dst = r(rect(0.0, 0.0, bw, bh));
+            self.dc.DrawBitmap(&img, Some(&dst), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
+            self.dc.SetTransform(&was);
+        }
+        true
+    }
     /// A glyph from the system icon font, centred in `a`.
     pub fn icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
+        if self.themed_icon(glyph, a, size, col, 0.0) {
+            return;
+        }
         if !self.sees(a) {
             return;
         }
@@ -533,6 +656,9 @@ impl<'a> Painter<'a> {
     }
     /// Same as `icon_mid`, rotated clockwise around its ink centre by `degrees`.
     pub fn icon_rotated(&self, glyph: char, a: Rect, size: f32, col: Color, degrees: f32) {
+        if self.themed_icon(glyph, a, size, col, degrees) {
+            return;
+        }
         let Some((g, ink)) = self.outline(glyph).filter(|(_, i)| i.w > 0.0 && i.h > 0.0) else { return self.icon(glyph, a, size, col) };
         if !self.sees(a) {
             return;

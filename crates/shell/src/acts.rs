@@ -29,6 +29,15 @@ pub struct At {
 }
 
 impl App {
+    /// Re-read the icon-theme folder, apply the chosen pack and drop every picture/art of the old one.
+    pub(crate) fn refresh_icon_theme(&mut self) {
+        self.st.reload_icon_themes();
+        crate::icons::set_theme(&self.st.cfg.bar.icon_theme, &self.st.icon_themes);
+        self.gfx.shared.set_glyph_theme(Some(Box::new(crate::icons::glyph_art)));
+        self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+        self.st.wanted.borrow_mut().clear();
+        self.dirty |= topic::ALL;
+    }
     /// Windows asks for permission, and what has to be done takes a moment.
     fn permanent(&mut self, on: bool) {
         self.st.permanent.busy = true;
@@ -516,6 +525,14 @@ impl App {
                 self.st.viz_version = self.st.viz_version.wrapping_add(1);
                 self.dirty |= topic::VIEW | topic::MEDIA;
                 let path = util::data_dir().join("visualizers").to_string_lossy().into_owned();
+                util::thread("open", move || {
+                    util::open(&path);
+                });
+            }
+            Act::IconThemeReload => self.refresh_icon_theme(),
+            Act::IconThemeOpenFolder => {
+                self.refresh_icon_theme();
+                let path = util::data_dir().join("icon-themes").to_string_lossy().into_owned();
                 util::thread("open", move || {
                     util::open(&path);
                 });

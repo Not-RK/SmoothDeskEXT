@@ -291,6 +291,9 @@ impl App {
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
         st.reload_custom_vizs();
+        st.reload_icon_themes();
+        crate::icons::set_theme(&st.cfg.bar.icon_theme, &st.icon_themes);
+        gfx.shared.set_glyph_theme(Some(Box::new(crate::icons::glyph_art)));
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
@@ -1615,6 +1618,7 @@ impl App {
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+            self.gfx.shared.clear_glyphs();
         }
         self.restyle();
         // Both take a while to answer, and the panel that shows them should open complete.
@@ -2761,6 +2765,9 @@ impl App {
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size || was.bar.merged_dock != now.bar.merged_dock {
             self.after(Tick::Restyle, 0);
+        }
+        if was.bar.icon_theme != now.bar.icon_theme {
+            self.refresh_icon_theme();
         }
         self.dirty = topic::ALL;
     }

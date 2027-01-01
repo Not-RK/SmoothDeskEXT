@@ -125,6 +125,26 @@ pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
         copy_out(&f, &d.GetFrame(0)?.cast()?, max)
     }
 }
+/// Rasterise an SVG from an icon theme pack, its longer side at most `max` (0: as it is drawn).
+pub fn svg(bytes: &[u8], max: u32) -> Result<Pixels> {
+    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default())
+        .map_err(|e| Error::new(E_FAIL, format!("SVG: {e}")))?;
+    let size = tree.size();
+    let (sw, sh) = (size.width(), size.height());
+    if !(sw > 0.0 && sh > 0.0) {
+        return Err(Error::from(E_FAIL));
+    }
+    let k = if max > 0 && sw.max(sh) > max as f32 { max as f32 / sw.max(sh) } else { 1.0 };
+    let (w, h) = (((sw * k).round() as u32).max(1), ((sh * k).round() as u32).max(1));
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).ok_or_else(|| Error::from(E_FAIL))?;
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(k, k), &mut pixmap.as_mut());
+    // tiny-skia hands out premultiplied RGBA; everything else here speaks premultiplied BGRA.
+    let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+    for px in pixmap.data().chunks_exact(4) {
+        bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    }
+    Ok(Pixels { w, h, bgra })
+}
 pub fn save_png(path: &std::path::Path, p: &Pixels) -> Result<()> {
     unsafe {
         let f = wic()?;
@@ -357,6 +377,17 @@ mod tests {
         p.blur(6);
         assert!(p.bgra.iter().all(|v| *v == 100));
         assert_eq!(p.shrink(4, 4).bgra, vec![100; 64]);
+    }
+    #[test]
+    fn svg_is_rasterised() {
+        let src = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#ff0000"/></svg>"##;
+        let p = svg(src, 20).unwrap();
+        assert_eq!((p.w, p.h), (10, 10));
+        assert_eq!(&p.bgra[0..4], &[0, 0, 255, 255]);
+        let small = svg(src, 5).unwrap();
+        assert_eq!((small.w, small.h), (5, 5));
+        assert_eq!(&small.bgra[0..4], &[0, 0, 255, 255]);
+        assert!(svg(b"not an svg", 16).is_err());
     }
 }
 

@@ -250,6 +250,8 @@ pub struct Bar {
     pub visualizer_style: VisualizerStyle,
     /// File stem (without `.json`) of the active custom visualizer theme in `%LOCALAPPDATA%\SmoothDeskEXT\visualizers\`.
     pub visualizer_custom: String,
+    /// Folder name of the icon theme pack in `%LOCALAPPDATA%\SmoothDeskEXT\icon-themes`; empty: the original Windows icons.
+    pub icon_theme: String,
     pub yt_music_widget: bool,
     pub battery: BatteryLook,
     pub disk: DiskShows,
@@ -446,6 +448,7 @@ impl Default for Bar {
             visualizer: false,
             visualizer_style: VisualizerStyle::Glow,
             visualizer_custom: String::new(),
+            icon_theme: String::new(),
             yt_music_widget: false,
             battery: BatteryLook::Classic,
             show_desktop: None,
@@ -560,6 +563,7 @@ impl Config {
         self.bar.edge_gap = self.bar.edge_gap.min(Bar::GAP_MAX);
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         self.bar.pill_fixed_w = if self.bar.pill_fixed_w.is_finite() { self.bar.pill_fixed_w.clamp(Bar::PILL_W_MIN, Bar::PILL_W_MAX).round() } else { 248.0 };
+        self.bar.icon_theme = self.bar.icon_theme.trim().to_string();
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }

@@ -1,12 +1,67 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
+use smooth_core::icontheme::{self, Themes, Want};
 use smooth_platform::image::Pixels;
 use smooth_platform::util::data_dir;
 use smooth_platform::{apps, image, wins};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 
 /// Pixels of an app icon; depends on how fine the screens are.
 pub static SIZE: AtomicI32 = AtomicI32::new(64);
+
+/// The chosen icon theme pack (`""`: the original Windows icons) and every pack found beside it.
+static THEME: Mutex<Option<Arc<(String, Themes)>>> = Mutex::new(None);
+
+/// Choose an icon theme for pictures loaded from now on.
+pub fn set_theme(id: &str, themes: &Themes) {
+    if let Ok(mut g) = THEME.lock() {
+        *g = Some(Arc::new((id.trim().to_string(), themes.clone())));
+    }
+}
+
+fn theme() -> Option<Arc<(String, Themes)>> {
+    THEME.lock().ok().and_then(|g| g.clone())
+}
+
+fn is_svg(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
+/// An app icon taken from the chosen icon theme pack, before Windows is asked.
+fn themed(key: &str, size: i32) -> Option<Pixels> {
+    let t = theme()?;
+    let (id, themes) = (&t.0, &t.1);
+    if id.is_empty() {
+        return None;
+    }
+    let px = size.max(1) as u32;
+    let names = icontheme::app_names(key);
+    let found = themes.lookup(id, &names, px, Want::App)?;
+    let bytes = std::fs::read(&found.path).ok()?;
+    if is_svg(&found.path) {
+        image::svg(&bytes, px).ok()
+    } else {
+        image::decode(&bytes, px).ok()
+    }
+}
+
+/// The drawing of a Segoe Fluent symbol from the chosen icon theme pack, if it has one.
+pub fn glyph_art(glyph: char) -> Option<smooth_compose::GlyphArt> {
+    let t = theme()?;
+    let (id, themes) = (&t.0, &t.1);
+    if id.is_empty() {
+        return None;
+    }
+    let px = if SIZE.load(Relaxed) >= 96 { 96 } else { 64 };
+    let names = icontheme::glyph_names(glyph);
+    let found = themes.lookup(id, &names, px, Want::Symbolic)?;
+    let bytes = std::fs::read(&found.path).ok()?;
+    let p = if is_svg(&found.path) { image::svg(&bytes, px).ok()? } else { image::decode(&bytes, px).ok()? };
+    // A symbolic icon is a mask: the call site colours it. Anything else keeps its own colours.
+    let data = if found.symbolic { p.bgra.chunks_exact(4).map(|q| q[3]).collect() } else { p.bgra };
+    Some(smooth_compose::GlyphArt { w: p.w, h: p.h, data, tint: found.symbolic })
+}
 
 /// Pictures that came with notifications.
 pub const FACE: &str = "face:";
@@ -64,16 +119,16 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
 }
 fn app(key: &str) -> Option<Pixels> {
     let size = SIZE.load(Relaxed);
-    if crate::parts::known(key) {
-        return crate::parts::icon(key, size);
-    }
     let file = kept(key, size);
     if fresh(&file) {
         if let Some(p) = std::fs::read(&file).ok().and_then(unpack) {
             return Some(p);
         }
     }
-    let p = apps::icon(key, size).or_else(|| apps::sender_icon(key))?;
+    let p = themed(key, size)
+        .or_else(|| crate::parts::known(key).then(|| crate::parts::icon(key, size)).flatten())
+        .or_else(|| apps::icon(key, size))
+        .or_else(|| apps::sender_icon(key))?;
     // Not for everything ever shown: apps, and programs by their path.
     let _ = std::fs::create_dir_all(folder()).and_then(|_| std::fs::write(&file, pack(&p)));
     Some(p)
@@ -85,7 +140,12 @@ fn folder() -> PathBuf {
     data_dir().join("icons")
 }
 fn kept(key: &str, size: i32) -> PathBuf {
-    let sum = key.to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    // The pack a picture was taken from is part of its key, so another pack never sees a cached one.
+    let id = THEME.lock().ok().and_then(|g| g.as_ref().map(|t| t.0.clone())).unwrap_or_default();
+    let sum = format!("{id}|{key}")
+        .to_lowercase()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
     folder().join(format!("{sum:016x}-{size}"))
 }
 fn age(file: &Path) -> Option<u64> {

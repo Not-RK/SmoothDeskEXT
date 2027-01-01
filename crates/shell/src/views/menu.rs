@@ -178,6 +178,25 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(i(g::RESTART, "Reload", Act::VizReload));
             v
         }
+        Menu::IconTheme => {
+            let active = st.icon_themes.get(&st.cfg.bar.icon_theme).map(|t| t.id.clone()).unwrap_or_default();
+            let line = |label: &str, id: &str| {
+                let chosen = id.to_string();
+                let act = Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.bar.icon_theme = chosen.clone()));
+                i(if active == id { g::CHECK } else { NONE }, label, act)
+            };
+            let mut v: Vec<Option<Item>> = vec![line("Original icons", "")];
+            let mut packs = st.icon_themes.list();
+            packs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            v.extend(packs.iter().map(|t| line(&t.name, &t.id)));
+            if !st.icon_theme_errors.is_empty() {
+                v.push(Some(Item { glyph: g::INFO, label: format!("{} invalid icon theme(s) skipped - see Settings", st.icon_theme_errors.len()), act: Act::None, bad: true }));
+            }
+            v.push(None);
+            v.push(i(g::FOLDER, "Open folder", Act::IconThemeOpenFolder));
+            v.push(i(g::RESTART, "Reload", Act::IconThemeReload));
+            v
+        }
         Menu::Start => vec![
             i(g::APPS, "Installed apps", Act::Url("ms-settings:appsfeatures".into())),
             i(g::DEVICES, "Mobility Center", Act::Run("mblctr.exe".into(), false)),
