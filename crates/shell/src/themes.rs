@@ -24,12 +24,13 @@ pub enum IconPackMsg {
 pub fn install(link: &Link, id: String) {
     let link = link.clone();
     thread("icon-pack", move || {
-        let say = |text: String| link.send(Msg::IconPack(IconPackMsg::Progress(id.clone(), text)));
-        let out = match icontheme::pack(&id) {
-            Some(pack) => fetch_pack(pack, &say),
-            None => Err("unknown icon theme".to_string()),
+        let out = {
+            let say = |text: String| link.send(Msg::IconPack(IconPackMsg::Progress(id.clone(), text)));
+            match icontheme::pack(&id) {
+                Some(pack) => fetch_pack(pack, &say),
+                None => Err("unknown icon theme".to_string()),
+            }
         };
-        drop(say);
         link.send(Msg::IconPack(IconPackMsg::Done(id, out)));
     });
 }
