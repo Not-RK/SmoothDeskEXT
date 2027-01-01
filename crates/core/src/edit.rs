@@ -111,12 +111,16 @@ impl TextBox {
         self.preedit = None;
     }
     pub fn insert(&mut self, s: &str) {
+        // Nothing that is typed here is longer; a whole log pasted by mistake is.
+        self.insert_up_to(s, 2000);
+    }
+    /// Like [`insert`](Self::insert), keeping up to `most` characters, for pastes that are
+    /// legitimately longer than a normal field.
+    pub fn insert_up_to(&mut self, s: &str, most: usize) {
         // One line only: pasted line breaks become spaces.
         let clean = Self::clean_line(s);
         let (a, b) = self.selection();
-        // Nothing that is typed here is longer; a whole log pasted by mistake is.
-        const MOST: usize = 2000;
-        let clean: String = clean.chars().take(MOST.saturating_sub(self.len() - (b - a))).collect();
+        let clean: String = clean.chars().take(most.saturating_sub(self.len() - (b - a))).collect();
         self.replace(a, b, &clean);
     }
     fn to(&self, m: Move) -> usize {
@@ -214,6 +218,19 @@ mod tests {
         assert_eq!(t.text, "one 3");
         t.insert("a\r\nb");
         assert_eq!(t.text, "one a b3");
+    }
+    #[test]
+    fn longer_pastes_keep_their_whole_text() {
+        let mut t = TextBox::default();
+        let long = "x".repeat(5000);
+        t.insert(&long);
+        assert_eq!(t.len(), 2000, "an ordinary field stops at its limit");
+        t.set("");
+        t.insert_up_to(&long, 16_384);
+        assert_eq!(t.len(), 5000, "a cookie field takes a whole header block");
+        t.go(Move::Start, false);
+        t.insert_up_to("y", 16_384);
+        assert_eq!(t.len(), 5001, "the limit counts the text already there");
     }
     #[test]
     fn ime_composition_and_commit() {

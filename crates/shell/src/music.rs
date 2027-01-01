@@ -374,7 +374,7 @@ pub fn sign_in_with_cookie(link: Link, header: String, seq: u64, cancel: Arc<Ato
                 Err(e) => {
                     let text = e.to_string();
                     let why = if text.contains("No cookies found") {
-                        "Nothing was pasted. Copy the whole Cookie request header from a signed-in music.youtube.com request.".to_string()
+                        "No cookies were found in what was pasted. Copy the whole Cookie request header from a signed-in music.youtube.com request.".to_string()
                     } else {
                         text
                     };

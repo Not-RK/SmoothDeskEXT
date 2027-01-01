@@ -43,6 +43,22 @@ pub struct Jar {
     cookies: Vec<Cookie>,
 }
 
+/// The value after a `cookie:` label inside a one-line header block, where the line breaks
+/// between headers became spaces: `... accept: */* cookie: SAPISID=abc; ... origin: ...`.
+fn flattened_cookie(header: &str) -> Option<&str> {
+    let lower = header.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(rel) = lower[from..].find("cookie:") {
+        let at = from + rel;
+        let boundary = at == 0 || header[..at].chars().next_back().is_some_and(char::is_whitespace);
+        if boundary {
+            return Some(header[at + "cookie:".len()..].trim());
+        }
+        from = at + "cookie:".len();
+    }
+    None
+}
+
 impl Jar {
     /// Reads a `cookies.txt`. Lines it doesn't understand are skipped.
     pub fn parse(text: &str) -> Self {
@@ -79,7 +95,8 @@ impl Jar {
 
     /// A `Cookie:` header as copied from the browser's developer tools, for youtube.com.
     /// Accepts a bare cookie list, a `Cookie:` line, or a whole "Copy request headers" block
-    /// (only the `cookie:` lines of it are used).
+    /// (only the `cookie:` lines of it are used). The interface keeps a field on one line and
+    /// turns pasted line breaks into spaces, so a flattened block is read too.
     pub fn from_header(header: &str) -> Self {
         let mut values: Vec<&str> = header
             .lines()
@@ -89,9 +106,16 @@ impl Jar {
                 name.trim().eq_ignore_ascii_case("cookie").then(|| value.trim())
             })
             .collect();
+        let mut glued = false;
         if values.is_empty() {
-            // A bare cookie list; a line break or other control character in it is not a cookie.
-            values.push(header.trim());
+            match flattened_cookie(header) {
+                Some(value) => {
+                    values.push(value);
+                    glued = true;
+                }
+                // A bare cookie list; a line break or other control character in it is not a cookie.
+                None => values.push(header.trim()),
+            }
         }
         let cookies = values
             .into_iter()
@@ -99,6 +123,8 @@ impl Jar {
             .filter_map(|pair| {
                 let (name, value) = pair.trim().split_once('=')?;
                 let (name, value) = (name.trim(), value.trim());
+                // In a flattened block the next header follows the last cookie after a space.
+                let value = if glued { value.split(' ').next().unwrap_or(value) } else { value };
                 if name.is_empty() || name.chars().chain(value.chars()).any(char::is_control) {
                     return None;
                 }
@@ -339,14 +365,19 @@ mod tests {
             cookie: SAPISID=abc; __Secure-1PAPISID=one; __Secure-3PAPISID=three; LOGIN_INFO=def\n\
             authorization: SAPISIDHASH 1_2\n\
             origin: https://music.youtube.com\n";
-        let jar = Jar::from_header(block);
-        assert_eq!(
-            jar.header("music.youtube.com"),
-            "SAPISID=abc; __Secure-1PAPISID=one; __Secure-3PAPISID=three; LOGIN_INFO=def"
-        );
-        assert_eq!(jar.get("accept"), None);
-        assert_eq!(jar.get("authorization"), None);
-        assert_eq!(jar.get("origin"), None);
+        for text in [block.to_owned(), block.replace('\n', " ")] {
+            let jar = Jar::from_header(&text);
+            assert_eq!(
+                jar.header("music.youtube.com"),
+                "SAPISID=abc; __Secure-1PAPISID=one; __Secure-3PAPISID=three; LOGIN_INFO=def"
+            );
+            assert_eq!(jar.get("accept"), None);
+            assert_eq!(jar.get("authorization"), None);
+            assert_eq!(jar.get("origin"), None);
+        }
+        let typed = Jar::from_header(":authority: music.youtube.com cookie: SAPISID=abc; LOGIN_INFO=def user-agent: Mozilla");
+        assert_eq!(typed.header("music.youtube.com"), "SAPISID=abc; LOGIN_INFO=def");
+        assert_eq!(typed.get("user-agent"), None);
     }
 
     #[test]

@@ -965,7 +965,12 @@ impl App {
             }
             VK_V if ctrl => {
                 if let Some(clipboard::Clip::Text(s)) = clipboard::read(host) {
-                    t.insert(&s);
+                    if f == Field::YtCookie {
+                        // A whole "Copy request headers" block is longer than a normal field.
+                        t.insert_up_to(&s, 16_384);
+                    } else {
+                        t.insert(&s);
+                    }
                 }
             }
             _ => return false,
