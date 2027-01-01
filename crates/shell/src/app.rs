@@ -1464,6 +1464,7 @@ impl App {
                 st.music_installing = on;
                 self.dirty |= topic::ALL;
             }
+            Msg::IconPack(m) => self.icon_pack_msg(m),
             Msg::Yt(yt_msg) => self.handle_yt(yt_msg),
             Msg::Lyrics(key, lines) => {
                 // A late answer for a track that has already changed is not this track's lyrics.

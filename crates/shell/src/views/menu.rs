@@ -195,6 +195,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(None);
             v.push(i(g::FOLDER, "Open folder", Act::IconThemeOpenFolder));
             v.push(i(g::RESTART, "Reload", Act::IconThemeReload));
+            v.push(i(g::DOWN, "Get icon themes", Act::Open(What::Settings(Page::Look))));
             v
         }
         Menu::Start => vec![

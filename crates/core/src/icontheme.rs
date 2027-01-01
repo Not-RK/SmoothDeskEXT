@@ -56,6 +56,108 @@ pub struct Found {
     pub theme: String,
 }
 
+/// One zip archive that makes up a downloadable pack.
+#[derive(Clone, Copy, Debug)]
+pub struct Archive {
+    /// Direct link to the zip (GitHub `codeload`), not a web page.
+    pub url: &'static str,
+    /// Downloads bigger than this are refused.
+    pub limit_mb: usize,
+    /// Pairs of (prefix inside the archive after its top folder, destination theme folder under
+    /// `icon-themes`). The first matching prefix wins.
+    pub rules: &'static [(&'static str, &'static str)],
+}
+
+/// An icon theme pack that Settings can fetch for the user from its public repository.
+#[derive(Clone, Copy, Debug)]
+pub struct Pack {
+    /// Also the folder name and the id saved in the setting.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// One line for the Settings row: what it looks like and how big it is.
+    pub note: &'static str,
+    pub archives: &'static [Archive],
+}
+
+/// Theme packs offered under Settings -> Appearance -> Icons. Nothing is bundled with the app:
+/// each one is downloaded into `%LOCALAPPDATA%\SmoothDeskEXT\icon-themes` when asked for.
+pub fn catalog() -> &'static [Pack] {
+    const COLLOID: &[Archive] = &[Archive {
+        url: "https://codeload.github.com/vinceliuice/Colloid-icon-theme/zip/refs/heads/main",
+        limit_mb: 80,
+        rules: &[("src/", "Colloid/"), ("links/", "Colloid/")],
+    }];
+    const REVERSAL: &[Archive] = &[Archive {
+        url: "https://codeload.github.com/yeyushengfan258/Reversal-icon-theme/zip/refs/heads/master",
+        limit_mb: 80,
+        rules: &[("src/", "Reversal/"), ("links/", "Reversal/")],
+    }];
+    const CANDY: &[Archive] = &[Archive {
+        url: "https://codeload.github.com/eliverlara/candy-icons/zip/refs/heads/master",
+        limit_mb: 40,
+        rules: &[("", "candy-icons/")],
+    }];
+    const NUMIX: &[Archive] = &[
+        Archive {
+            url: "https://codeload.github.com/numixproject/numix-icon-theme-circle/zip/refs/heads/master",
+            limit_mb: 60,
+            rules: &[("Numix-Circle/", "Numix-Circle/")],
+        },
+        Archive {
+            url: "https://codeload.github.com/numixproject/numix-icon-theme/zip/refs/heads/master",
+            limit_mb: 80,
+            rules: &[("Numix/", "Numix/")],
+        },
+    ];
+    const PAPER: &[Archive] = &[Archive {
+        url: "https://codeload.github.com/snwh/paper-icon-theme/zip/refs/heads/master",
+        limit_mb: 150,
+        rules: &[("Paper/", "Paper/")],
+    }];
+    const PAPIRUS: &[Archive] = &[Archive {
+        url: "https://codeload.github.com/PapirusDevelopmentTeam/papirus-icon-theme/zip/refs/heads/master",
+        limit_mb: 800,
+        rules: &[("Papirus/", "Papirus/")],
+    }];
+    static PACKS: &[Pack] = &[
+        Pack { id: "Colloid", name: "Colloid", note: "Flat clean style - app icons + symbolic UI symbols - ~22 MB", archives: COLLOID },
+        Pack { id: "Reversal", name: "Reversal", note: "Colourful rounded style - app icons + symbolic UI symbols - ~18 MB", archives: REVERSAL },
+        Pack { id: "candy-icons", name: "Candy Icons", note: "Sweet gradient app icons - ~3 MB", archives: CANDY },
+        Pack { id: "Numix-Circle", name: "Numix Circle", note: "Circular app icons, with the Numix base - ~23 MB", archives: NUMIX },
+        Pack { id: "Paper", name: "Paper", note: "Material flat icons - ~56 MB", archives: PAPER },
+        Pack { id: "Papirus", name: "Papirus", note: "Large complete set - app icons + symbolic UI symbols - ~300 MB", archives: PAPIRUS },
+    ];
+    PACKS
+}
+
+/// The pack with this id in [`catalog`].
+pub fn pack(id: &str) -> Option<&'static Pack> {
+    catalog().iter().find(|p| p.id == id)
+}
+
+/// Map a file inside a GitHub zip archive (which has one top-level folder) to its place under the
+/// icon-themes folder, for example `Colloid-icon-theme-main/src/apps/scalable/code.svg` to
+/// `Colloid/apps/scalable/code.svg`. `None` when no rule takes it or the path is not safe.
+pub fn zip_destination(entry: &str, rules: &[(&str, &str)]) -> Option<String> {
+    let entry = entry.replace('\\', "/");
+    let mut parts: Vec<&str> = entry.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    // Everything inside a GitHub archive sits under one folder named after the repo and branch.
+    parts.remove(0);
+    if parts.iter().any(|p| *p == "." || *p == ".." || p.contains(':') || p.contains('\0')) {
+        return None;
+    }
+    let rest = parts.join("/");
+    let (prefix, folder) = rules.iter().find(|(prefix, _)| rest.starts_with(prefix))?;
+    let tail = rest.strip_prefix(prefix)?;
+    if tail.is_empty() || tail.split('/').any(|p| p.is_empty()) || folder.is_empty() {
+        return None;
+    }
+    Some(format!("{folder}{tail}"))
+}
+
 /// Every theme pack under one folder.
 #[derive(Clone, Debug, Default)]
 pub struct Themes {
@@ -1003,5 +1105,47 @@ mod tests {
         assert!(glyph_names('\u{E721}').contains(&"system-search-symbolic".to_string()));
         assert!(glyph_names('\u{E72E}').contains(&"system-lock-screen-symbolic".to_string()));
         assert!(glyph_names('\u{E8B7}').contains(&"folder-symbolic".to_string()));
+    }
+
+    #[test]
+    fn catalog_packs_and_zip_rules_map_into_themes() {
+        let packs = catalog();
+        assert!(packs.len() >= 4);
+        let mut ids = HashSet::new();
+        for p in packs {
+            assert!(ids.insert(p.id), "duplicate pack id {}", p.id);
+            assert!(!p.id.contains('/') && !p.name.is_empty() && !p.note.is_empty());
+            assert!(!p.archives.is_empty());
+            for a in p.archives {
+                assert!(a.url.starts_with("https://codeload.github.com/"), "{}", a.url);
+                assert!(a.limit_mb > 0);
+                assert!(!a.rules.is_empty());
+            }
+        }
+        let colloid = pack("Colloid").expect("Colloid is offered").archives[0];
+        assert_eq!(zip_destination("Colloid-icon-theme-main/src/apps/scalable/google-chrome.svg", colloid.rules).as_deref(), Some("Colloid/apps/scalable/google-chrome.svg"));
+        assert_eq!(zip_destination("Colloid-icon-theme-main/links/actions/symbolic/open-menu-symbolic.svg", colloid.rules).as_deref(), Some("Colloid/actions/symbolic/open-menu-symbolic.svg"));
+        assert_eq!(zip_destination("Colloid-icon-theme-main/bold/apps/symbolic/x.svg", colloid.rules), None);
+        assert_eq!(zip_destination("Colloid-icon-theme-main/index.theme", colloid.rules), None);
+        let candy = pack("candy-icons").expect("Candy is offered").archives[0];
+        assert_eq!(zip_destination("candy-icons-master/index.theme", candy.rules).as_deref(), Some("candy-icons/index.theme"));
+        assert_eq!(zip_destination("candy-icons-master/../evil.svg", candy.rules), None);
+        assert_eq!(zip_destination("only-a-folder", candy.rules), None);
+        let numix = pack("Numix-Circle").expect("Numix is offered");
+        assert_eq!(numix.archives.len(), 2);
+        assert_eq!(zip_destination("numix-icon-theme-circle-master/Numix-Circle/index.theme", numix.archives[0].rules).as_deref(), Some("Numix-Circle/index.theme"));
+        assert_eq!(zip_destination("numix-icon-theme-master/Numix/index.theme", numix.archives[1].rules).as_deref(), Some("Numix/index.theme"));
+        // A destination taken from the catalog never climbs out of the icon-themes folder.
+        for p in packs {
+            for a in p.archives {
+                for (prefix, folder) in a.rules {
+                    let entry = format!("repo-main/{}icon.svg", prefix);
+                    if let Some(dest) = zip_destination(&entry, a.rules) {
+                        assert!(!dest.contains("..") && !dest.starts_with('/'), "{dest}");
+                        assert!(dest.starts_with(folder), "{dest}");
+                    }
+                }
+            }
+        }
     }
 }

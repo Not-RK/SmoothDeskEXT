@@ -79,6 +79,8 @@ pub enum Msg {
     MusicPaused,
     MusicDeps(bool, bool),
     MusicInstalling(bool),
+    /// Icon theme pack download: progress line or result.
+    IconPack(crate::themes::IconPackMsg),
     Yt(crate::music::YtMsg),
     Say(String, String),
     /// Windows shows another picture than before.

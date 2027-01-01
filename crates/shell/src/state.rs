@@ -334,6 +334,7 @@ pub enum Act {
     VizOpenFolder,
     IconThemeReload,
     IconThemeOpenFolder,
+    IconThemeGet(String),
     AboutTip(usize),
     YtSearch,
     YtOpenSearch(String),
@@ -591,6 +592,8 @@ pub struct State {
     pub icon_themes: smooth_core::icontheme::Themes,
     /// Icon theme folders that could not be used (`folder name`, reason).
     pub icon_theme_errors: Vec<(String, String)>,
+    /// Pack download in progress: `(catalog id, status line)`.
+    pub icon_pack_progress: Option<(String, String)>,
     /// Bumped on reload so the overlay rebuilds the active custom theme.
     pub viz_version: u64,
     pub about_tip: Option<usize>,
@@ -793,6 +796,7 @@ impl State {
             custom_viz_errors: vec![],
             icon_themes: Default::default(),
             icon_theme_errors: vec![],
+            icon_pack_progress: None,
             viz_version: 0,
             about_tip: None,
             yt_tab: MusicTab::Home,

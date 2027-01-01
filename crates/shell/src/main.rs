@@ -23,6 +23,7 @@ mod snip;
 mod state;
 mod surface;
 mod take;
+mod themes;
 mod tools;
 mod ui;
 mod uia;

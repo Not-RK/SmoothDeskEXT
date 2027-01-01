@@ -449,6 +449,25 @@ fn rows(l: &mut List, p: Page) {
                 let suffix = if more > 0 { format!("; and {more} more") } else { String::new() };
                 l.note(&format!("Skipped {} invalid icon theme(s) - {}{}", st.icon_theme_errors.len(), shown.join("; "), suffix));
             }
+            l.section("Get icon themes");
+            let busy = st.icon_pack_progress.is_some();
+            if let Some((id, text)) = &st.icon_pack_progress {
+                let name = smooth_core::icontheme::pack(id).map(|p| p.name.to_string()).unwrap_or_else(|| id.clone());
+                l.note(&format!("{name}: {text}"));
+            }
+            for pack in smooth_core::icontheme::catalog() {
+                let installed = st.icon_themes.get(pack.id).is_some();
+                let working = matches!(&st.icon_pack_progress, Some((id, _)) if id.as_str() == pack.id);
+                let sub = if installed {
+                    format!("{} - installed; pick it in Icon theme above", pack.note)
+                } else {
+                    format!("{} - downloads from GitHub into icon-themes", pack.note)
+                };
+                let label = if working { "Downloading..." } else if installed { "Re-download" } else { "Download" };
+                let act = if busy { Act::None } else { Act::IconThemeGet(pack.id.to_string()) };
+                l.button(pack.name, &sub, label, act);
+            }
+            l.note("Icon themes are not included with the app; each one is downloaded on demand from its author's public GitHub repository, so GPL-3.0 artwork stays out of the build.");
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));

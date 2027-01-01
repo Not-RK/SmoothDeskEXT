@@ -38,6 +38,38 @@ impl App {
         self.st.wanted.borrow_mut().clear();
         self.dirty |= topic::ALL;
     }
+    /// A pack download reports progress or ends.
+    pub(crate) fn icon_pack_msg(&mut self, m: crate::themes::IconPackMsg) {
+        use crate::themes::IconPackMsg;
+        match m {
+            IconPackMsg::Progress(id, text) => {
+                self.st.icon_pack_progress = Some((id, text));
+                self.dirty |= topic::ALL;
+            }
+            IconPackMsg::Done(id, res) => {
+                self.st.icon_pack_progress = None;
+                match res {
+                    Ok(()) => {
+                        self.st.reload_icon_themes();
+                        let name = smooth_core::icontheme::pack(&id).map(|p| p.name.to_string()).unwrap_or_else(|| id.clone());
+                        if self.st.icon_themes.get(&id).is_some() && self.st.cfg.bar.icon_theme != id {
+                            let want = id.clone();
+                            self.set(move |c| c.bar.icon_theme = want.clone());
+                            self.say("Icon themes", &format!("{name} installed and applied"));
+                        } else {
+                            self.refresh_icon_theme();
+                            self.say("Icon themes", &format!("{name} installed - pick it under Appearance > Icons"));
+                        }
+                    }
+                    Err(e) => {
+                        self.refresh_icon_theme();
+                        self.say("Icon themes", &format!("Download failed: {e}"));
+                    }
+                }
+                self.dirty |= topic::ALL;
+            }
+        }
+    }
     /// Windows asks for permission, and what has to be done takes a moment.
     fn permanent(&mut self, on: bool) {
         self.st.permanent.busy = true;
@@ -530,6 +562,13 @@ impl App {
                 });
             }
             Act::IconThemeReload => self.refresh_icon_theme(),
+            Act::IconThemeGet(id) => {
+                if self.st.icon_pack_progress.is_none() {
+                    self.st.icon_pack_progress = Some((id.clone(), "Starting download...".to_string()));
+                    self.dirty |= topic::ALL;
+                    crate::themes::install(&self.link, id);
+                }
+            }
             Act::IconThemeOpenFolder => {
                 self.refresh_icon_theme();
                 let path = util::data_dir().join("icon-themes").to_string_lossy().into_owned();
