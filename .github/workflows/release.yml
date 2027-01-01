@@ -4,23 +4,24 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   TAG: ${{ github.ref_name }}
 
 jobs:
-  release:
+  test:
     runs-on: windows-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: rustup update stable --no-self-update && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p smooth-core -p smooth-motion -p smooth-shapes -p smooth-platform -p winrust-common -p smooth-shell
+
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p smooth-shell
       - name: Verify version & checksum
         shell: pwsh
@@ -29,11 +30,32 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Missing $exe" }
           cmd /c "target\release\SmoothDeskEXT.exe --version"
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  SmoothDeskEXT.exe" | Set-Content -Encoding ascii SHA256SUMS.txt
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item $exe dist\SmoothDeskEXT.exe
+          "$hash  SmoothDeskEXT.exe" | Set-Content -Encoding ascii dist\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmoothDeskEXT-release
+          path: dist/
+          retention-days: 1
+
+  publish:
+    needs: [test, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SmoothDeskEXT-release
+          path: dist
       - name: Publish versioned GitHub Release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" target/release/SmoothDeskEXT.exe SHA256SUMS.txt \
+          gh release create "$TAG" dist/SmoothDeskEXT.exe dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "SmoothDeskEXT ${TAG#v}" \
             --generate-notes

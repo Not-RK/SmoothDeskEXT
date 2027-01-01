@@ -14,7 +14,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: rustup update stable --no-self-update && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p smooth-shell
       - uses: actions/upload-artifact@v4
