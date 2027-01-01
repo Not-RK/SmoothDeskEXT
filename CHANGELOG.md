@@ -1,5 +1,28 @@
 # Changes
 
+## 1.4.0
+
+### New
+
+- **Icon theme packs:** replace app icons and interface symbols with Freedesktop icon themes placed in `%LOCALAPPDATA%\SmoothDeskEXT\icon-themes\<Theme>\index.theme` (`Settings -> Appearance -> Icons`). Reads `index.theme`, `Directories`, `ScaledDirectories`, `Inherits` (incl. `48x48@2x` and `apps/symbolic`), resolves symlink-as-text entries, rasterises SVGs with `resvg`, tints symbolic UI icons with the call-site colour and falls back to the original Fluent glyph when a symbol is missing. Config key `[bar] icon_theme` (empty = original icons); manual overrides still win for app icons.
+- **One-click icon theme downloads:** Settings -> Appearance -> Icons -> **Get icon themes** lists Colloid, Reversal, Candy Icons, Numix Circle (+ Numix base), Paper and Papirus and downloads them from their authors' public GitHub repositories into `icon-themes`, with progress, staging-folder validation, reload and auto-apply. Nothing is bundled with the app, keeping GPL-3.0 artwork out of the build. The icon theme picker menu also has **Get icon themes**.
+- **Merged glass dock:** `Settings -> Bar -> Merge islands into one dock` joins the bar islands into one continuous glass pill with thin dividers; the bar visualizer (and custom themes) now follow the whole merged dock instead of each island.
+- **YouTube Music account + Home, History & Playlist tabs:** the music panel now opens on a Home tab with Quick dial, recent songs and recommendations, plus `Home | Results | Queue | History | Playlist` tabs and a compact now-playing footer. Sign in by pasting the `Cookie` request header from a signed-in `music.youtube.com` tab into the in-panel paste card (masked, 16k-char paste limit, Apply/Cancel); the cookie is stored DPAPI-encrypted under `%LOCALAPPDATA%` only, never uploaded or logged. Signed-in account sheet: Replace cookie, Sign out, Open settings.
+- **Close YouTube Music service:** a `Close YT service` button in the music panel header with an in-panel confirmation ends the YouTube Music engine (shutting down its `mpv`/`yt-dlp` children) and lets you restart it from the panel whenever you want.
+- **Music pill sizing + Lyrics sheet controls:** Settings -> Bar -> Music gains **Music pill size** (Dynamic / Fixed), a **Fixed pill width** slider and a **Show live lyric on pill** toggle. The floating **Lyrics** sheet has a mini-player row (previous / play-pause / next), a clickable seek bar, clickable synced lyric lines and a pin button.
+- **App right-click menu:** adds **App settings** (Windows Apps settings) and **Pin to Start / Unpin from Start**, grouped Windows 11 style.
+
+### Better
+
+- Timed lyrics for signed-in YouTube Music are fetched anonymously, with the LastWave API tried before LRCLIB and YouTube plain text kept only as a fallback, so karaoke lyrics work again while signed in.
+- Cookie sign-in now accepts a bare cookie list, a `Cookie:` line, a newline-separated header block, or a flattened "Copy request headers" block, and signs requests with multi-scheme `SAPISIDHASH` / `SAPISID1PHASH` / `SAPISID3PHASH` headers while finding the right `X-Goog-AuthUser` account index.
+
+### Fixed
+
+- Merged-dock visualizer styles (Glow, Border, Rings) now outline the whole dock with one averaged band value instead of drawing per-island pills.
+- Pasted cookie sign-in no longer fails when the whole request header block is pasted into the one-line field.
+- Stale browser cookie exports are swept at startup and on service close; old browser cookie reading and the account picker are removed.
+
 ## 1.3.0
 
 ### New

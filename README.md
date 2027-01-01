@@ -108,6 +108,9 @@ The Music island is also a live lyric line: it follows whatever is playing, whet
 - **Universal Music Hub (`Win+Shift+Y`):** dedicated `Music` bar island with Hover-to-Peek, unified mini-player (Browser/SMTC + YouTube Music search, results, queue, synced lyrics via `yt-dlp`/`mpv`).
 - **Live beat-synced lyrics:** the Music island sings the current synced line (karaoke fill); hover or left-click it for the floating Lyrics sheet, right-click for the Music Hub - see [Synced lyrics - 1, 2, 3](#synced-lyrics---1-2-3).
 - **Native YT Music engine:** vendored LastWave crates (`lastwave-core`, `lastwave-os`, `lastwave-audio`, `lastwave-ytmusic`) with single `mpv` owner, search, cover art, play/pause, next/prev, seek, Stop, queue, and lyrics.
+- **Account sign-in with a pasted cookie:** paste the `Cookie` request header from a signed-in `music.youtube.com` tab into the panel's paste card; the cookie is stored locally (DPAPI-encrypted), never uploaded or logged.
+- **Music panel Home, History & Playlist tabs:** Quick dial, recent songs and recommendations on Home, `Home | Results | Queue | History | Playlist` tabs, compact now-playing footer, account sheet (Replace cookie / Sign out) and **Close YT service** with confirmation.
+- **Music pill size & Lyrics sheet controls:** Dynamic/Fixed pill width and **Show live lyric on pill** toggle (`Settings → Bar → Music`); the Lyrics sheet has a mini-player, clickable seek bar and clickable lyric lines.
 - **Launcher commands:** `music` / `>music` opens the hub; `m <song>` / `>m <song>` opens search results without auto-playing.
 - **Music Bridge (legacy mode):** `m <song>` + headless `yt-dlp`/`mpv` streaming, `Settings → Bar → Music` dependency status and 1-click `winget` setup.
 
@@ -122,6 +125,8 @@ The Music island is also a live lyric line: it follows whatever is playing, whet
 
 ### Settings, Look & Bar
 - **Resizable, movable Settings** (non-topmost), search inside Settings, and **What's new** guide cards in **About**.
+- **Icon theme packs:** replace app icons and UI symbols with Freedesktop icon themes (`Settings → Appearance → Icons`); **Get icon themes** downloads Colloid, Reversal, Candy Icons, Numix Circle, Paper or Papirus on demand and applies them automatically (no GPL artwork bundled).
+- **Merged glass dock:** `Settings → Bar → Merge islands into one dock` joins the bar islands into one continuous glass pill with thin dividers; the visualizer follows the whole dock.
 - **46-page Windows 11 Settings search** (`Touchpad`, `Ethernet`, `VPN`, `Proxy`, `Game Mode`, `Privacy`, `Recovery`, …) directly from Launcher/Start.
 - **Vertical / upright bar** on Left or Right screen edge with upright clock and floating panels.
 - **Battery icon styles** (Classic / Ring / Pill), custom clock patterns + seconds preview, colored battery %, **Lock Islands**, **Same Height**, **Round Corners** slider (`0–100%`).

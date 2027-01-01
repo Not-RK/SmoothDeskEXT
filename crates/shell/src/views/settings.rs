@@ -857,12 +857,61 @@ fn rows(l: &mut List, p: Page) {
             if !st.permanent.fixed() {
                 l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
             }
-            l.section("What's new in 1.3.0");
+            l.section("What's new in 1.4.0");
             let tips: [(&str, &str, &str, &str, Act); 9] = [
+                (
+                    "Icon theme packs",
+                    "Change app icons & interface symbols - Appearance > Icons",
+                    "Open Settings -> Appearance -> Icons and pick a theme under Icon theme. Empty means the original icons.",
+                    "Open Appearance",
+                    Act::Open(What::Settings(Page::Look)),
+                ),
+                (
+                    "Get icon themes",
+                    "One-click downloads: Colloid, Reversal, Candy Icons, Numix Circle, Paper & Papirus - Appearance > Icons",
+                    "Scroll to Get icon themes in Settings -> Appearance -> Icons and click Download. The pack is fetched from GitHub, unpacked into icon-themes and applied automatically.",
+                    "Open Appearance",
+                    Act::Open(What::Settings(Page::Look)),
+                ),
+                (
+                    "Merged glass dock",
+                    "One continuous glass dock for the bar islands - Bar",
+                    "Turn on Merge islands into one dock in Settings -> Bar. The visualizer follows the whole dock.",
+                    "Open Bar",
+                    Act::Open(What::Settings(Page::Bar)),
+                ),
+                (
+                    "YouTube Music cookie sign-in",
+                    "Paste the Cookie request header to sign in - Music panel",
+                    "Click the profile picture (signed out) or Settings -> Bar -> Music -> Add YouTube cookie, paste the request header and click Apply. The cookie stays encrypted on this PC.",
+                    "Open Music",
+                    Act::Open(What::Music),
+                ),
+                (
+                    "Home, History & Playlist tabs",
+                    "Quick dial, recent songs, recommendations, History & Playlist - Music panel",
+                    "Open the music panel: Home has Quick dial and recommendations, History keeps your recent tracks and Playlist lists your library playlists.",
+                    "Open Music",
+                    Act::Open(What::Music),
+                ),
+                (
+                    "Close YouTube Music service",
+                    "Stop the YT engine from the music panel - Music panel",
+                    "Click Close YT service in the music panel header and confirm End service; start it again from the panel whenever you want.",
+                    "Open Music",
+                    Act::Open(What::Music),
+                ),
+                (
+                    "Music pill size & Lyrics sheet",
+                    "Dynamic/Fixed pill width + mini-player & clickable lyrics - Bar > Music",
+                    "Set Music pill size and Show live lyric on pill in Settings -> Bar -> Music. Hover or click the Music island for the floating Lyrics sheet.",
+                    "Open Bar",
+                    Act::Open(What::Settings(Page::Bar)),
+                ),
                 (
                     "Live synced lyrics",
                     "Karaoke lyrics on the Music island + hover / left-click sheet - Bar > Music",
-                    "Play a track with timed lyrics: the Music island sings the current line. Hover or left-click it for the floating Lyrics sheet; right-click opens the Music Hub.",
+                    "Play a track with timed lyrics: the Music island sings the current line. Hover or left-click it for the floating Lyrics sheet; right-click opens the Music hub.",
                     "Open Bar",
                     Act::Open(What::Settings(Page::Bar)),
                 ),
@@ -872,55 +921,6 @@ fn rows(l: &mut List, p: Page) {
                     "Pick a style in Settings -> Bar -> Music. Choose Custom and select a JSON theme from the visualizers folder, or use Open folder / Reload.",
                     "Open Bar",
                     Act::Open(What::Settings(Page::Bar)),
-                ),
-                (
-                    "Start menu folders (4×4)",
-                    "Drag pinned apps together into folders · Start menu",
-                    "Open Start and drag one pinned app onto another to make a folder. Click to rename or drag out.",
-                    "Open Start",
-                    Act::Open(What::Start),
-                ),
-                (
-                    "Battery styles, custom clock & glass strip",
-                    "Classic/Ring/Pill battery, clock preview & full-width glass · Bar & General",
-                    "Set Battery style and Glass strip in Settings → Bar, or try clock patterns like HH:mm:ss in General.",
-                    "Open Bar",
-                    Act::Open(What::Settings(Page::Bar)),
-                ),
-                (
-                    "Touchpad gestures & upright bar",
-                    "3/4-finger swipes + Left/Right bar placement · General & Bar",
-                    "Turn on Touchpad gestures in Settings → General, or move the bar to Left/Right in Settings → Bar.",
-                    "Open General",
-                    Act::Open(What::Settings(Page::General)),
-                ),
-                (
-                    "46-page Win11 search & Quick Look",
-                    "Find Windows settings in Start + Spacebar file preview · Start & Files",
-                    "Press Alt+Space and type any setting (e.g. Touchpad, VPN). In Files, tap Space to preview.",
-                    "Try Search",
-                    Act::Open(What::Find),
-                ),
-                (
-                    "Lock islands, same height & round corners",
-                    "Pin island positions, equalize height & adjust corner radius · Bar & Appearance",
-                    "Lock islands & enable Same height in Settings → Bar, or slide Round corners in Settings → Appearance.",
-                    "Open Appearance",
-                    Act::Open(What::Settings(Page::Look)),
-                ),
-                (
-                    "Bluetooth quick connect & colored battery %",
-                    "1-click Bluetooth connect/disconnect + green/yellow/red battery · Quick settings",
-                    "Open Quick settings → Bluetooth to click/right-click devices, or right-click Status icons for Win11 menus.",
-                    "Open Quick",
-                    Act::Open(What::Quick(Quick::Main)),
-                ),
-                (
-                    "Instant notifications, Discord jump & music hub",
-                    "1.5s notification polling, Discord deep-link & universal Music bar · Bar & Notifications",
-                    "Click Discord/Electron notifications to jump to chat, or enable Music island under Settings → Bar → Music.",
-                    "Open Notifications",
-                    Act::Open(What::Settings(Page::Alerts)),
                 ),
             ];
             for (idx, (title, sub, how, jump, act)) in tips.into_iter().enumerate() {
