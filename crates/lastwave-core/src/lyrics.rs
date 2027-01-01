@@ -69,7 +69,7 @@ pub async fn lrclib(http: &reqwest::Client, query: &LyricsQuery<'_>) -> Result<O
 }
 
 /// Parses `[mm:ss.xx] text` lines; a line may carry several timestamps.
-fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
+pub fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
     let mut lines = Vec::new();
     for raw in lrc.lines() {
         let mut rest = raw.trim();

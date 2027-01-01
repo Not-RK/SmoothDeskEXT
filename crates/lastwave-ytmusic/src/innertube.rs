@@ -156,24 +156,37 @@ impl InnerTube {
     }
 
     pub async fn call_as(&self, kind: ClientKind, endpoint: &str, body: Value) -> Result<Value> {
-        self.call_with(kind, None, endpoint, body).await
+        self.call_with(kind, None, false, endpoint, body).await
+    }
+
+    /// Calls an endpoint as `kind` without the sign-in: no account cookies or signature are
+    /// sent, only the visitor (which the Android client needs). YouTube Music's time-synced
+    /// lyrics are only given to anonymous Android requests; account headers make it turn them
+    /// down.
+    pub async fn call_as_anonymous(&self, kind: ClientKind, endpoint: &str, body: Value) -> Result<Value> {
+        if kind == ClientKind::Android {
+            // The Android client turns down requests that carry no visitor, even anonymous ones.
+            let _ = self.ensure_visitor_data().await;
+        }
+        self.call_with(kind, None, true, endpoint, body).await
     }
 
     /// Calls an endpoint as the web client, acting as `identity` for this request only.
     pub async fn call_as_identity(&self, identity: &Identity, endpoint: &str, body: Value) -> Result<Value> {
-        self.call_with(ClientKind::Web, Some(identity), endpoint, body).await
+        self.call_with(ClientKind::Web, Some(identity), false, endpoint, body).await
     }
 
     async fn call_with(
         &self,
         kind: ClientKind,
         identity: Option<&Identity>,
+        anonymous: bool,
         endpoint: &str,
         body: Value,
     ) -> Result<Value> {
         let mut attempt = 1;
         loop {
-            match self.request(kind, identity, endpoint, &body).await {
+            match self.request(kind, identity, anonymous, endpoint, &body).await {
                 Ok(value) => return Ok(value),
                 Err(Failure::Retry(err)) if attempt < MAX_ATTEMPTS => {
                     tracing::debug!("{endpoint}: {err:#}, trying again");
@@ -189,18 +202,20 @@ impl InnerTube {
         &self,
         kind: ClientKind,
         identity: Option<&Identity>,
+        anonymous: bool,
         endpoint: &str,
         body: &Value,
     ) -> Result<Value, Failure> {
-        let identity = identity.cloned().or_else(|| self.identity());
+        let identity = if anonymous { None } else { identity.cloned().or_else(|| self.identity()) };
         let mut payload = json!({ "context": self.context(kind, identity.as_ref()) });
         if let (Some(target), Some(extra)) = (payload.as_object_mut(), body.as_object()) {
             target.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
         let url = format!("{API}{endpoint}?prettyPrint=false");
         let mut request = self.http.post(url).json(&payload).header("Referer", format!("{ORIGIN}/"));
-        let generation = self.generation();
-        for (name, value) in self.headers(kind, identity.as_ref()) {
+        let generation = if anonymous { None } else { Some(self.generation()) };
+        let headers = if anonymous { self.anonymous_headers(kind) } else { self.headers(kind, identity.as_ref()) };
+        for (name, value) in headers {
             request = request.header(name, value);
         }
         let response = request.send().await.map_err(|err| {
@@ -208,14 +223,16 @@ impl InnerTube {
             Failure::Retry(err)
         })?;
         let status = response.status();
-        self.keep_cookies(response.headers(), generation);
+        if let Some(generation) = generation {
+            self.keep_cookies(response.headers(), generation);
+        }
         let bytes = response.bytes().await.map_err(|err| Failure::Retry(err.into()))?;
         let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
             let message = value.pointer("/error/message").and_then(Value::as_str).unwrap_or_default().to_owned();
             let err = anyhow::Error::new(ApiError { status, message, endpoint: endpoint.to_owned() });
             return Err(match status {
-                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if self.signed_in() => Failure::Fatal(
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if !anonymous && self.signed_in() => Failure::Fatal(
                     err.context("The YouTube Music sign-in has expired – run `lastwave login ytmusic` again"),
                 ),
                 s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => Failure::Retry(err),
@@ -226,7 +243,7 @@ impl InnerTube {
             return Err(Failure::Retry(anyhow::anyhow!("YouTube Music sent no JSON ({endpoint})")));
         }
         // The Android client's visitor is one of its own, as is that of another account.
-        let own = kind == ClientKind::Web && identity == self.identity();
+        let own = !anonymous && kind == ClientKind::Web && identity == self.identity();
         if let Some(visitor) = value.pointer("/responseContext/visitorData").and_then(Value::as_str).filter(|_| own) {
             let mut current = self.visitor.lock().unwrap();
             if current.is_none() {
@@ -261,9 +278,8 @@ impl InnerTube {
         json!({ "client": client, "user": user })
     }
 
-    /// The headers of a request acting as `identity`, which is the sign-in's own unless one is
-    /// asked for. Signed out, there is none.
-    fn headers(&self, kind: ClientKind, identity: Option<&Identity>) -> Vec<(&'static str, String)> {
+    /// The headers every request of this client carries: origin, client name and visitor.
+    fn base_headers(&self, kind: ClientKind) -> Vec<(&'static str, String)> {
         let mut headers = vec![("Origin", ORIGIN.to_owned()), ("X-Origin", ORIGIN.to_owned())];
         match kind {
             ClientKind::Web => {
@@ -279,6 +295,13 @@ impl InnerTube {
         if let Some(visitor) = self.visitor.lock().unwrap().clone() {
             headers.push(("X-Goog-Visitor-Id", visitor));
         }
+        headers
+    }
+
+    /// The headers of a request acting as `identity`, which is the sign-in's own unless one is
+    /// asked for. Signed out, there is none.
+    fn headers(&self, kind: ClientKind, identity: Option<&Identity>) -> Vec<(&'static str, String)> {
+        let mut headers = self.base_headers(kind);
         match self.auth.lock().unwrap().as_ref() {
             Some(auth) => {
                 headers.push(("Cookie", auth.jar.header(HOST)));
@@ -294,6 +317,14 @@ impl InnerTube {
             // Accepts YouTube's cookie consent, which Europe would otherwise ask for first.
             None => headers.push(("Cookie", "SOCS=CAI".into())),
         }
+        headers
+    }
+
+    /// The headers of a request that must not carry the sign-in, even when signed in.
+    fn anonymous_headers(&self, kind: ClientKind) -> Vec<(&'static str, String)> {
+        let mut headers = self.base_headers(kind);
+        // Accepts YouTube's cookie consent, which Europe would otherwise ask for first.
+        headers.push(("Cookie", "SOCS=CAI".into()));
         headers
     }
 
@@ -557,6 +588,24 @@ mod tests {
         assert_eq!(headers["Cookie"], "SOCS=CAI");
         assert!(!headers.contains_key("Authorization"));
         assert!(!headers.contains_key("X-Goog-AuthUser"));
+    }
+
+    #[test]
+    fn anonymous_requests_leave_the_sign_in_behind() {
+        let api = InnerTube::unsaved(Jar::from_header("SAPISID=a; LOGIN_INFO=b")).unwrap();
+        *api.visitor.lock().unwrap() = Some("visitor-1".into());
+        let headers: std::collections::HashMap<_, _> = api.anonymous_headers(ClientKind::Android).into_iter().collect();
+        assert_eq!(headers["Cookie"], "SOCS=CAI");
+        assert_eq!(headers["User-Agent"], ANDROID_AGENT);
+        assert_eq!(headers["X-Goog-Visitor-Id"], "visitor-1");
+        assert!(!headers.contains_key("Authorization"));
+        assert!(!headers.contains_key("X-Goog-AuthUser"));
+        assert!(!headers.contains_key("X-Goog-PageId"));
+        // Signed-in requests still carry the account.
+        let signed: std::collections::HashMap<_, _> = api.headers(ClientKind::Android, None).into_iter().collect();
+        assert!(signed["Cookie"].contains("SAPISID=a"));
+        assert!(signed.contains_key("Authorization"));
+        assert_eq!(signed["X-Goog-AuthUser"], "0");
     }
 
     #[test]

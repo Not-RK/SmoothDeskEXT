@@ -451,28 +451,57 @@ pub fn lyrics(link: &Link, title: String, artist: String) {
         let t_clean = smooth_core::search::encode(&clean);
         let a = smooth_core::search::encode(artist.trim());
 
+        fn is_synced(lines: &[LyricLine]) -> bool {
+            lines.iter().any(|line| line.time >= 0.0)
+        }
         let fetch_obj = |url: &str| -> Option<Vec<LyricLine>> {
             os::web::get(url).ok().and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok()).and_then(|v| extract_lyrics(&v))
         };
+        let pick_synced = |arr: &[serde_json::Value]| -> Option<Vec<LyricLine>> {
+            let found: Vec<Vec<LyricLine>> = arr.iter().filter_map(extract_lyrics).collect();
+            let timed = found.iter().find(|l| l.iter().any(|line| line.time >= 0.0)).cloned();
+            timed.or_else(|| found.into_iter().next())
+        };
+        let keep = |best: &mut Option<Vec<LyricLine>>, found: Option<Vec<LyricLine>>| {
+            let Some(found) = found else { return };
+            if best.as_ref().is_none_or(|old| !old.iter().any(|line| line.time >= 0.0) && is_synced(&found)) {
+                *best = Some(found);
+            }
+        };
+        let have_timed = |best: &Option<Vec<LyricLine>>| best.as_ref().is_some_and(|lines| is_synced(lines));
+        let q = smooth_core::search::encode(&format!("{clean} {}", artist.trim()).trim().to_string());
+        let mut best: Option<Vec<LyricLine>> = None;
 
-        let mut lines = fetch_obj(&format!("https://lrclib.net/api/get?track_name={t_raw}&artist_name={a}"));
-        if lines.is_none() && clean != title.trim() {
-            lines = fetch_obj(&format!("https://lrclib.net/api/get?track_name={t_clean}&artist_name={a}"));
+        // LastWave Lyrics API (clashgram.org) first: it has more songs than LRCLIB. Plain-only
+        // answers are kept as a fallback, but the lookup goes on until timed lines are found.
+        keep(&mut best, fetch_obj(&format!("https://clashgram.org/api/get?track_name={t_raw}&artist_name={a}")));
+        if !have_timed(&best) && clean != title.trim() {
+            keep(&mut best, fetch_obj(&format!("https://clashgram.org/api/get?track_name={t_clean}&artist_name={a}")));
         }
-        if lines.is_none() {
-            let q = smooth_core::search::encode(&format!("{clean} {}", artist.trim()).trim().to_string());
+        if !have_timed(&best) {
+            if let Some(arr) = os::web::get(&format!("https://clashgram.org/api/search?q={q}"))
+                .ok()
+                .and_then(|j| serde_json::from_str::<Vec<serde_json::Value>>(&j).ok())
+            {
+                keep(&mut best, pick_synced(&arr));
+            }
+        }
+        if !have_timed(&best) {
+            keep(&mut best, fetch_obj(&format!("https://lrclib.net/api/get?track_name={t_raw}&artist_name={a}")));
+        }
+        if !have_timed(&best) && clean != title.trim() {
+            keep(&mut best, fetch_obj(&format!("https://lrclib.net/api/get?track_name={t_clean}&artist_name={a}")));
+        }
+        if !have_timed(&best) {
             if let Some(arr) = os::web::get(&format!("https://lrclib.net/api/search?q={q}"))
                 .ok()
                 .and_then(|j| serde_json::from_str::<Vec<serde_json::Value>>(&j).ok())
             {
-                lines = arr.iter().find_map(extract_lyrics);
+                keep(&mut best, pick_synced(&arr));
             }
         }
-        if lines.is_none() {
-            lines = fetch_obj(&format!("https://clashgram.org/api/get?track_name={t_clean}&artist_name={a}"));
-        }
         if LYRICS.load(SeqCst) == turn {
-            link.send(Msg::Lyrics(key, lines.unwrap_or_default()));
+            link.send(Msg::Lyrics(key, best.unwrap_or_default()));
         }
     });
 }
