@@ -78,24 +78,38 @@ impl Jar {
     }
 
     /// A `Cookie:` header as copied from the browser's developer tools, for youtube.com.
+    /// Accepts a bare cookie list, a `Cookie:` line, or a whole "Copy request headers" block
+    /// (only the `cookie:` lines of it are used).
     pub fn from_header(header: &str) -> Self {
-        let header = header.trim();
-        let header = header.strip_prefix("Cookie:").or_else(|| header.strip_prefix("cookie:")).unwrap_or(header);
-        let cookies = header
-            .split(';')
+        let mut values: Vec<&str> = header
+            .lines()
+            .map(str::trim)
+            .filter_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.trim().eq_ignore_ascii_case("cookie").then(|| value.trim())
+            })
+            .collect();
+        if values.is_empty() {
+            // A bare cookie list; a line break or other control character in it is not a cookie.
+            values.push(header.trim());
+        }
+        let cookies = values
+            .into_iter()
+            .flat_map(|value| value.split(';'))
             .filter_map(|pair| {
                 let (name, value) = pair.trim().split_once('=')?;
-                if name.trim().is_empty() || name.chars().chain(value.chars()).any(char::is_control) {
+                let (name, value) = (name.trim(), value.trim());
+                if name.is_empty() || name.chars().chain(value.chars()).any(char::is_control) {
                     return None;
                 }
-                (!name.is_empty()).then(|| Cookie {
+                Some(Cookie {
                     domain: ".youtube.com".into(),
                     path: "/".into(),
                     secure: true,
                     http_only: false,
                     expires: 0,
-                    name: name.trim().to_owned(),
-                    value: value.trim().to_owned(),
+                    name: name.to_owned(),
+                    value: value.to_owned(),
                 })
             })
             .collect();
@@ -313,6 +327,26 @@ mod tests {
         assert_eq!(jar.get("SAPISID"), Some("abc"));
         assert_eq!(jar.get("LOGIN_INFO"), Some("x=y"));
         assert_eq!(jar.header("music.youtube.com"), "SAPISID=abc; LOGIN_INFO=x=y; empty=");
+        let mixed = Jar::from_header("  cOoKiE: SAPISID=abc; LOGIN_INFO=def  ");
+        assert_eq!(mixed.header("music.youtube.com"), "SAPISID=abc; LOGIN_INFO=def");
+    }
+
+    #[test]
+    fn takes_a_pasted_request_header_block() {
+        let block = ":authority: music.youtube.com\n\
+            :method: POST\n\
+            accept: */*\n\
+            cookie: SAPISID=abc; __Secure-1PAPISID=one; __Secure-3PAPISID=three; LOGIN_INFO=def\n\
+            authorization: SAPISIDHASH 1_2\n\
+            origin: https://music.youtube.com\n";
+        let jar = Jar::from_header(block);
+        assert_eq!(
+            jar.header("music.youtube.com"),
+            "SAPISID=abc; __Secure-1PAPISID=one; __Secure-3PAPISID=three; LOGIN_INFO=def"
+        );
+        assert_eq!(jar.get("accept"), None);
+        assert_eq!(jar.get("authorization"), None);
+        assert_eq!(jar.get("origin"), None);
     }
 
     #[test]

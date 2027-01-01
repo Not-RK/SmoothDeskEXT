@@ -315,6 +315,16 @@ impl BarViz {
                 for (i, (r, rad)) in pills.iter().enumerate() {
                     for ring in 0..rings_per_pill {
                         let n = BAR[(i + ring) % BAR.len()];
+                        // A single merged dock uses all five bands together, so the outline pulses
+                        // with the whole mix instead of only the first band.
+                        let band = if pills.len() == 1 {
+                            format!(
+                                "(({}) / 5.0)",
+                                BAR.iter().map(|name| format!("p.{name}")).collect::<Vec<_>>().join(" + ")
+                            )
+                        } else {
+                            format!("p.{n}")
+                        };
                         let pad = match mode {
                             0 => 3.0 * scale,
                             4 => (3.0 + ring as f32 * 5.0) * scale,
@@ -322,7 +332,7 @@ impl BarViz {
                         };
                         let geo = c.CreateRoundedRectangleGeometry()?;
                         let pad_expr = if mode == 4 {
-                            format!("{pad} + {} * p.{n}", (4.0 + ring as f32 * 4.0) * scale)
+                            format!("{pad} + {} * {band}", (4.0 + ring as f32 * 4.0) * scale)
                         } else {
                             format!("{pad}")
                         };
@@ -360,7 +370,7 @@ impl BarViz {
                             4 => 2.4 * scale,
                             _ => 2.2 * scale,
                         };
-                        let expr = format!("{base_w} + {extra_w} * p.{n}");
+                        let expr = format!("{base_w} + {extra_w} * {band}");
                         let anim = c.CreateExpressionAnimationWithExpression(&HSTRING::from(expr))?;
                         anim.SetReferenceParameter(h!("p"), &props)?;
                         s.StartAnimation(h!("StrokeThickness"), &anim)?;

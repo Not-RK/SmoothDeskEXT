@@ -117,7 +117,7 @@ impl YtMusic {
         if let Some(user) = user {
             return Ok(user);
         }
-        let refused = "YouTube doesn't accept the saved sign-in any more – run `lastwave login ytmusic` again";
+        let refused = "YouTube doesn't accept the saved sign-in any more. Paste a fresh Cookie header from a signed-in music.youtube.com tab.";
         let Some(paths) = self.inner.paths.as_ref().filter(|_| !session.renewed) else { anyhow::bail!(refused) };
         session.renewed = true;
         match auth::renew(api, paths).await {

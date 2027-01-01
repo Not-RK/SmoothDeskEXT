@@ -41,7 +41,7 @@ pub(crate) async fn playlist_info(api: &InnerTube, uri: &str) -> Result<Playlist
 
 async fn browse_playlist(api: &InnerTube, id: &str) -> Result<Value> {
     if id == LIKED && !api.signed_in() {
-        bail!("Sign in to YouTube Music to see your liked songs (`lastwave login ytmusic`)");
+        bail!("Sign in to YouTube Music to see your liked songs");
     }
     api.browse(&format!("VL{id}")).await
 }

@@ -50,6 +50,9 @@ pub(crate) struct InnerTube {
     /// YouTube's ID for this anonymous or signed-in visitor. Continuations only work when
     /// they come with the visitor that got the first page.
     visitor: Mutex<Option<String>>,
+    /// The signed-in account's `DATASYNC_ID` as YouTube reported it (`USER||` or
+    /// `DELEGATED||USER`). Requests are signed with its user session ID when known.
+    datasync: Mutex<Option<String>>,
     auth: Mutex<Option<Auth>>,
 }
 
@@ -90,7 +93,14 @@ impl InnerTube {
 
     fn with_auth(auth: Option<Auth>) -> Result<Self> {
         let http = lastwave_core::http::client(BROWSER).build()?;
-        Ok(Self { http, version: web_version(), gl: country(), visitor: Mutex::new(None), auth: Mutex::new(auth) })
+        Ok(Self {
+            http,
+            version: web_version(),
+            gl: country(),
+            visitor: Mutex::new(None),
+            datasync: Mutex::new(None),
+            auth: Mutex::new(auth),
+        })
     }
 
     pub fn signed_in(&self) -> bool {
@@ -110,6 +120,7 @@ impl InnerTube {
         }
         // The visitor YouTube gave the account before isn't this one's.
         *self.visitor.lock().unwrap() = None;
+        *self.datasync.lock().unwrap() = None;
     }
 
     /// Which cookies requests go out with now, see [`Auth::generation`].
@@ -139,6 +150,7 @@ impl InnerTube {
             auth.save();
         }
         *self.visitor.lock().unwrap() = None;
+        *self.datasync.lock().unwrap() = None;
     }
 
     /// Calls an endpoint, e.g. `browse` or `music/get_queue`, as the web client.
@@ -233,7 +245,7 @@ impl InnerTube {
             let err = anyhow::Error::new(ApiError { status, message, endpoint: endpoint.to_owned() });
             return Err(match status {
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if !anonymous && self.signed_in() => Failure::Fatal(
-                    err.context("The YouTube Music sign-in has expired – run `lastwave login ytmusic` again"),
+                    err.context("The YouTube Music sign-in has expired. Paste a fresh Cookie header from a signed-in music.youtube.com tab."),
                 ),
                 s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => Failure::Retry(err),
                 _ => Failure::Fatal(err),
@@ -244,10 +256,22 @@ impl InnerTube {
         }
         // The Android client's visitor is one of its own, as is that of another account.
         let own = !anonymous && kind == ClientKind::Web && identity == self.identity();
-        if let Some(visitor) = value.pointer("/responseContext/visitorData").and_then(Value::as_str).filter(|_| own) {
-            let mut current = self.visitor.lock().unwrap();
-            if current.is_none() {
-                *current = Some(visitor.to_owned());
+        if own {
+            if let Some(visitor) = value.pointer("/responseContext/visitorData").and_then(Value::as_str) {
+                let mut current = self.visitor.lock().unwrap();
+                if current.is_none() {
+                    *current = Some(visitor.to_owned());
+                }
+            }
+            if let Some(datasync) = value
+                .pointer("/responseContext/mainAppWebResponseContext/datasyncId")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+            {
+                let mut current = self.datasync.lock().unwrap();
+                if current.is_none() {
+                    *current = Some(datasync.to_owned());
+                }
             }
         }
         Ok(value)
@@ -305,8 +329,9 @@ impl InnerTube {
         match self.auth.lock().unwrap().as_ref() {
             Some(auth) => {
                 headers.push(("Cookie", auth.jar.header(HOST)));
-                if let Some(sapisid) = sapisid(&auth.jar) {
-                    headers.push(("Authorization", sapisid_hash(sapisid, unix_time(), ORIGIN)));
+                let datasync = self.datasync.lock().unwrap().clone();
+                if let Some(value) = authorization(&auth.jar, unix_time(), ORIGIN, datasync.as_deref().and_then(user_session_id)) {
+                    headers.push(("Authorization", value));
                 }
                 let identity = identity.unwrap_or(&auth.identity);
                 headers.push(("X-Goog-AuthUser", identity.index.to_string()));
@@ -405,8 +430,9 @@ impl InnerTube {
         let auth = self.auth.lock().unwrap();
         let auth = auth.as_ref()?;
         let mut headers = vec![("Cookie", auth.jar.header(HOST))];
-        if let Some(sapisid) = sapisid(&auth.jar) {
-            headers.push(("Authorization", sapisid_hash(sapisid, unix_time(), origin)));
+        let datasync = self.datasync.lock().unwrap().clone();
+        if let Some(value) = authorization(&auth.jar, unix_time(), origin, datasync.as_deref().and_then(user_session_id)) {
+            headers.push(("Authorization", value));
         }
         headers.push(("X-Goog-AuthUser", auth.identity.index.to_string()));
         if let Some(page_id) = &auth.identity.page_id {
@@ -507,12 +533,44 @@ pub(crate) fn sapisid(jar: &Jar) -> Option<&str> {
     jar.get("SAPISID").or_else(|| jar.get("__Secure-3PAPISID"))
 }
 
-/// `SAPISIDHASH <time>_<sha1("<time> <SAPISID> <origin>")>`, which YouTube checks against the
-/// cookies of a signed-in request.
-pub(crate) fn sapisid_hash(sapisid: &str, time: u64, origin: &str) -> String {
-    let digest = Sha1::digest(format!("{time} {sapisid} {origin}").as_bytes());
+/// The user session ID inside a `DATASYNC_ID`: `USER||` for a primary account,
+/// `DELEGATED||USER` for a secondary one.
+pub(crate) fn user_session_id(datasync: &str) -> Option<&str> {
+    let (first, second) = datasync.split_once("||").unwrap_or((datasync, ""));
+    let id = if second.is_empty() { first } else { second };
+    (!id.is_empty()).then_some(id)
+}
+
+/// One signature: `SCHEME <time>_<sha1(...)>`, with `_u` when the user session ID is known.
+pub(crate) fn sid_hash(scheme: &str, sid: &str, time: u64, origin: &str, user_session_id: Option<&str>) -> String {
+    let user = user_session_id.filter(|id| !id.is_empty());
+    let payload = match user {
+        Some(user) => format!("{user} {time} {sid} {origin}"),
+        None => format!("{time} {sid} {origin}"),
+    };
+    let digest = Sha1::digest(payload.as_bytes());
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("SAPISIDHASH {time}_{hex}")
+    match user {
+        Some(_) => format!("{scheme} {time}_{hex}_u"),
+        None => format!("{scheme} {time}_{hex}"),
+    }
+}
+
+/// Every signature the browser sends for the jar's APISID cookies, space-separated. Signing
+/// a `__Secure-3PAPISID` as plain `SAPISIDHASH` is treated as anonymous, so each cookie gets
+/// its own scheme. `SAPISIDHASH` falls back to `__Secure-3PAPISID` when `SAPISID` is missing.
+pub(crate) fn authorization(jar: &Jar, time: u64, origin: &str, user_session_id: Option<&str>) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(sid) = sapisid(jar) {
+        parts.push(sid_hash("SAPISIDHASH", sid, time, origin, user_session_id));
+    }
+    if let Some(sid) = jar.get("__Secure-1PAPISID") {
+        parts.push(sid_hash("SAPISID1PHASH", sid, time, origin, user_session_id));
+    }
+    if let Some(sid) = jar.get("__Secure-3PAPISID") {
+        parts.push(sid_hash("SAPISID3PHASH", sid, time, origin, user_session_id));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 fn unix_time() -> u64 {
@@ -536,7 +594,7 @@ fn country() -> Option<String> {
 
 /// Whether the cookies are those of a sign-in.
 fn signed_in(jar: &Jar) -> bool {
-    jar.get("LOGIN_INFO").is_some() && sapisid(jar).is_some()
+    jar.get("LOGIN_INFO").is_some() && (sapisid(jar).is_some() || jar.get("__Secure-1PAPISID").is_some())
 }
 
 /// Reads a sign-in from a cookies file, for checks before it is saved.
@@ -545,7 +603,9 @@ pub(crate) fn check_jar(jar: &Jar) -> Result<()> {
         bail!("No cookies found");
     }
     jar.get("LOGIN_INFO").context("Not signed in to YouTube: the LOGIN_INFO cookie is missing")?;
-    sapisid(jar).context("The SAPISID cookie is missing")?;
+    if sapisid(jar).is_none() && jar.get("__Secure-1PAPISID").is_none() {
+        bail!("The SAPISID cookie is missing");
+    }
     Ok(())
 }
 
@@ -557,9 +617,40 @@ mod tests {
     fn signs_like_the_browser() {
         // python3 -c 'import hashlib; print(hashlib.sha1(b"1700000000 abc/DEF-123 https://music.youtube.com").hexdigest())'
         assert_eq!(
-            sapisid_hash("abc/DEF-123", 1_700_000_000, ORIGIN),
+            sid_hash("SAPISIDHASH", "abc/DEF-123", 1_700_000_000, ORIGIN, None),
             "SAPISIDHASH 1700000000_2f568e5165ecba49f0ad8ef012883d1978d235fb"
         );
+        let jar = Jar::from_header("SAPISID=abc/DEF-123; __Secure-1PAPISID=one-1; __Secure-3PAPISID=three-3; LOGIN_INFO=x");
+        assert_eq!(
+            authorization(&jar, 1_700_000_000, ORIGIN, None).unwrap(),
+            "SAPISIDHASH 1700000000_2f568e5165ecba49f0ad8ef012883d1978d235fb \
+             SAPISID1PHASH 1700000000_6bff41d7fff4f4646b7c3d231bdd21b7ea3283b5 \
+             SAPISID3PHASH 1700000000_df38d29c3868a2cad495c10d51d08fa11af3a927"
+        );
+        assert_eq!(
+            authorization(&jar, 1_700_000_000, ORIGIN, Some("USER-SESSION-1")).unwrap(),
+            "SAPISIDHASH 1700000000_238033c3faf6d52275da66bfb320ebf687cab16d_u \
+             SAPISID1PHASH 1700000000_ff4493ad662132b9a6ab0f4ed976f0962350e7d5_u \
+             SAPISID3PHASH 1700000000_f76edc5c325869816b8da7ba57430a8acd4c6b45_u"
+        );
+        // Without SAPISID, SAPISIDHASH is signed with __Secure-3PAPISID, as yt-dlp does.
+        let secure = Jar::from_header("__Secure-3PAPISID=three-3; LOGIN_INFO=x");
+        assert_eq!(
+            authorization(&secure, 1_700_000_000, ORIGIN, None).unwrap(),
+            "SAPISIDHASH 1700000000_df38d29c3868a2cad495c10d51d08fa11af3a927 \
+             SAPISID3PHASH 1700000000_df38d29c3868a2cad495c10d51d08fa11af3a927"
+        );
+        // A known user session ID adds `_u` to every signature.
+        let api = InnerTube::unsaved(jar.clone()).unwrap();
+        *api.datasync.lock().unwrap() = Some("V3d2dc864||".into());
+        let headers: std::collections::HashMap<_, _> = api.headers(ClientKind::Web, None).into_iter().collect();
+        assert!(headers["Authorization"].contains("238033c3faf6d52275da66bfb320ebf687cab16d_u"), "{}", headers["Authorization"]);
+        assert!(headers["Authorization"].contains("ff4493ad662132b9a6ab0f4ed976f0962350e7d5_u"), "{}", headers["Authorization"]);
+        assert!(headers["Authorization"].contains("f76edc5c325869816b8da7ba57430a8acd4c6b45_u"), "{}", headers["Authorization"]);
+        assert_eq!(user_session_id("V3d2dc864||"), Some("V3d2dc864"));
+        assert_eq!(user_session_id("delegated||user"), Some("user"));
+        assert_eq!(user_session_id("plain"), Some("plain"));
+        assert_eq!(user_session_id("||"), None);
     }
 
     #[test]

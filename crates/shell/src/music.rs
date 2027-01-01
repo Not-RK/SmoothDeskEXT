@@ -397,7 +397,7 @@ pub fn sign_in_with_cookie(link: Link, header: String, seq: u64, cancel: Arc<Ato
                         Err(e) => done(Err(format!("Couldn't save the sign-in: {e}"))),
                     }
                 }
-                Err(e) => done(Err(format!("YouTube didn't accept that cookie: {e}"))),
+                Err(e) => done(Err(e.to_string())),
             }
         });
     });

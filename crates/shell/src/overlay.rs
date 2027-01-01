@@ -561,6 +561,20 @@ impl Overlay {
             self.leaving.push((s, c));
         }
 
+        // One continuous glass pill behind all the visible islands of a merged dock.
+        let mut dock_rect: Option<Rect> = None;
+        if merged {
+            for (i, s) in &self.bar {
+                if !self.side.shows(*i) || !matches!(s.what, What::Island(_)) {
+                    continue;
+                }
+                dock_rect = Some(match dock_rect {
+                    Some(r) => layout::union(r, s.rect),
+                    None => s.rect,
+                });
+            }
+        }
+
         // Update taskbar audio visualizer (only shown when enabled and music is actively playing).
         let viz_on = st.cfg.bar.visualizer && st.music_playing() && !self.kept_off && self.side.shows(Island::Apps);
         if viz_on {
@@ -578,12 +592,17 @@ impl Overlay {
                     None => (1, String::new(), None),
                 },
             };
-            let pills: Vec<(Rect, f32)> = self
-                .bar
-                .iter()
-                .filter(|(i, _)| self.side.shows(*i))
-                .map(|(i, s)| (px(s.rect, self.scale), views::radius(&What::Island(*i), s.rect) * self.scale))
-                .collect();
+            // The merged dock is one pill, so its glow, border and rings follow its whole outline
+            // instead of drawing an outline around every island inside it.
+            let pills: Vec<(Rect, f32)> = match dock_rect {
+                Some(r) if merged => vec![(px(r, self.scale), layout::dock_radius(r) * self.scale)],
+                _ => self
+                    .bar
+                    .iter()
+                    .filter(|(i, _)| self.side.shows(*i))
+                    .map(|(i, s)| (px(s.rect, self.scale), views::radius(&What::Island(*i), s.rect) * self.scale))
+                    .collect(),
+            };
             let col = views::bar::music_color(st);
             let rebuild = match &self.viz {
                 Some((m, id, ver, old_pills, _)) => *m != mode || id != &custom_id || *ver != st.viz_version || *old_pills != pills,
@@ -618,22 +637,6 @@ impl Overlay {
             let _ = self.bars.Children().and_then(|c| c.Remove(&prev.visual));
         }
 
-        // One continuous glass pill behind all the visible islands of a merged dock.
-        let mut dock_rect: Option<Rect> = None;
-        if merged {
-            for (i, s) in &self.bar {
-                if !self.side.shows(*i) || !matches!(s.what, What::Island(_)) {
-                    continue;
-                }
-                dock_rect = Some(match dock_rect {
-                    Some(r) => {
-                        let (x0, y0) = (r.x.min(s.rect.x), r.y.min(s.rect.y));
-                        rect(x0, y0, r.right().max(s.rect.right()) - x0, r.bottom().max(s.rect.bottom()) - y0)
-                    }
-                    None => s.rect,
-                });
-            }
-        }
         if let Some(r) = dock_rect {
             if self.dock.is_none() {
                 let d = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
@@ -648,7 +651,7 @@ impl Overlay {
                 self.dock = Some(d);
             }
             if let Some(d) = &self.dock {
-                let radius = (r.w.min(r.h) / 2.0).min(24.0) * smooth_compose::painter::corners() * self.scale;
+                let radius = layout::dock_radius(r) * self.scale;
                 let spring = if !st.held.is_empty() { None } else { motion.panel() };
                 d.move_to(Shape { rect: px(r, self.scale), radius }, spring)?;
                 if !d.visible() {

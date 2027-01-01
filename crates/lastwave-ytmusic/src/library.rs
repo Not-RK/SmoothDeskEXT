@@ -64,13 +64,15 @@ impl Library {
 
 fn require_sign_in(api: &InnerTube) -> Result<()> {
     if !api.signed_in() {
-        bail!("Sign in to YouTube Music first (`lastwave login ytmusic`)");
+        bail!("Sign in to YouTube Music first");
     }
     Ok(())
 }
 
 pub(crate) async fn me(api: &InnerTube) -> Result<User> {
-    asked(api).await?.context("YouTube doesn't accept the saved sign-in any more – run `lastwave login ytmusic` again")
+    asked(api).await?.context(
+        "YouTube doesn't accept the saved sign-in any more. Paste a fresh Cookie header from a signed-in music.youtube.com tab.",
+    )
 }
 
 /// Whose sign-in it is; `None` when YouTube answers but no longer takes the cookies, which is

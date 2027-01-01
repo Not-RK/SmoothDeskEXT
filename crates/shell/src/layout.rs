@@ -19,6 +19,15 @@ pub fn merged(st: &State) -> bool {
 pub fn gap(st: &State) -> f32 {
     if merged(st) { 0.0 } else { GAP }
 }
+/// The smallest rectangle holding both `a` and `b`.
+pub fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    rect(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
+}
+/// Corner radius of the merged dock, without the interface scale, matching its glass.
+pub fn dock_radius(r: Rect) -> f32 {
+    (r.w.min(r.h) / 2.0).min(24.0) * smooth_compose::painter::corners()
+}
 pub fn bar_depth(st: &State) -> f32 {
     bar::pill_h(st) + f32::from(st.cfg.bar.edge_gap)
 }
@@ -219,6 +228,18 @@ mod tests {
                 assert!(r.x >= 0.0 && r.right() <= ctx.w && r.y >= 0.0 && r.bottom() <= ctx.h, "{i:?} {r:?} on {edge:?}");
             }
         }
+    }
+
+    #[test]
+    fn merged_dock_bounds_and_radius_match_the_single_glass() {
+        let a = rect(100.0, 20.0, 200.0, 48.0);
+        let b = rect(400.0, 10.0, 120.0, 58.0);
+        let u = union(a, b);
+        assert_eq!((u.x, u.y, u.w, u.h), (100.0, 10.0, 420.0, 58.0));
+        assert_eq!(union(a, a), a);
+        let corners = smooth_compose::painter::corners();
+        assert_eq!(dock_radius(rect(0.0, 0.0, 420.0, 58.0)), 24.0 * corners, "tall docks cap at 24");
+        assert_eq!(dock_radius(rect(0.0, 0.0, 40.0, 24.0)), 12.0 * corners, "thin docks round by half their height");
     }
 
     #[test]

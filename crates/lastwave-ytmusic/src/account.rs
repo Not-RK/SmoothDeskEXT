@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Google lets this many accounts be signed in to a browser at once.
-const MAX_ACCOUNTS: u32 = 10;
+pub(crate) const MAX_ACCOUNTS: u32 = 10;
 
 /// The comments in the sign-in's `cookies.txt` that say which account it acts as.
 const INDEX_NOTE: &str = "# lastwave-authuser: ";

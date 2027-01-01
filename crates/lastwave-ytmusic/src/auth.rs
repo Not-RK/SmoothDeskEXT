@@ -306,11 +306,26 @@ impl SignIn {
 
     /// Asks YouTube Music whose sign-in it is; fails when it turns the cookies down. The
     /// account is kept with the sign-in, for when lastwave reads the browser's cookies again.
+    /// A pasted `Cookie` header says nothing about which of the browser's accounts it is, so
+    /// each account index YouTube accepts is tried until one names an account.
     pub async fn check(&self) -> Result<User> {
         let api = self.client.api();
-        let user = library::me(api).await?;
-        api.set_origin(Origin { user: Some(user.id.clone()), ..api.origin().unwrap_or_default() });
-        Ok(user)
+        let chosen = api.identity().unwrap_or_default();
+        if chosen != crate::Identity::default() {
+            let user = library::me(api).await?;
+            api.set_origin(Origin { user: Some(user.id.clone()), ..api.origin().unwrap_or_default() });
+            return Ok(user);
+        }
+        for index in 0..account::MAX_ACCOUNTS {
+            api.set_identity(crate::Identity { index, page_id: None });
+            if let Some(user) = library::asked(api).await? {
+                api.set_origin(Origin { user: Some(user.id.clone()), ..api.origin().unwrap_or_default() });
+                return Ok(user);
+            }
+        }
+        bail!(
+            "YouTube didn't accept this cookie. Copy the Cookie header again from a signed-in music.youtube.com tab."
+        );
     }
 
     /// Keeps it in place of the sign-in before, with the account chosen and the cookies
@@ -576,6 +591,21 @@ mod tests {
         assert!(!crate::YtMusic::new(&paths).unwrap().signed_in());
         sign_out(&paths).unwrap();
         fs::remove_dir_all(paths.data.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_pasted_headers_block_signs_in() {
+        let block = ":authority: music.youtube.com\n\
+            :method: POST\n\
+            cookie: SAPISID=abc; __Secure-1PAPISID=one; __Secure-3PAPISID=three; LOGIN_INFO=def\n\
+            origin: https://music.youtube.com\n";
+        let sign_in = from_cookie_header(block).unwrap();
+        let jar = sign_in.client.api().jar().unwrap();
+        assert_eq!(jar.get("SAPISID"), Some("abc"));
+        assert_eq!(jar.get("__Secure-1PAPISID"), Some("one"));
+        assert_eq!(jar.get("__Secure-3PAPISID"), Some("three"));
+        assert_eq!(jar.get("LOGIN_INFO"), Some("def"));
+        assert_eq!(jar.get("origin"), None);
     }
 
     #[test]
