@@ -1,5 +1,27 @@
 # Changes
 
+## 1.5.0
+
+### New
+
+- **Glass Explorer & Glass Menus (upstream sync):** Ported `laroping/smooth-desktop` Glass Explorer overhaul (split/dual-pane view, frosted glass backdrop, album cover details, rounded glass right-click menus).
+- **Smooth Terminal:** Built-in glass terminal (`--terminal`) supporting PowerShell & Command Prompt tabs in one frosted window.
+- **Compact & Resizable Start Menu:** Balanced Compact default (`540 × 600 px`) with Settings-style right-edge, bottom-edge, and bottom-right corner drag resize (`search.start_size` persisted to `config.toml`) and proportional icon/tile scaling.
+- **Clipboard QR Codes (`Win+V`):** Generate scannable QR codes directly inside the clipboard panel for any copied URL/link.
+- **Bar Edge Glow Toggle:** `Settings -> Bar -> Glow at the edge` lets you turn off the auto-hide screen-edge bloom.
+
+### Better
+
+- **Fresh Environment Launch:** `WM_SETTINGCHANGE` (`Environment`) now refreshes the shell's environment block so newly installed CLI tools / updated `PATH` entries work immediately without restarting SmoothDeskEXT.
+- **App Click Cycle:** Clicking an app icon cycles cleanly to the next window even when another window sits behind it.
+- **Faster Clipboard Search:** `Win+V` text indexing now slices directly without extra char-by-char allocation.
+
+### Fixed
+
+- **Permanent Mode Autostart Race:** Added a 6-second delayed verification & retry pass in `autostart.rs` for `Run` `.exe` entries and UWP Store startup tasks so OEM Control Centers (keyboard LED / power mode) initialize reliably after reboot.
+- **Full-Screen Desktop Bar Visibility:** Fixed bar staying visible on the desktop when a full-screen window sits behind it (`desktop_shown()`).
+- **Screenshot Keyboard Focus:** Restores focus to the previous foreground window after closing the screenshot overlay.
+
 ## 1.4.0
 
 ### New
