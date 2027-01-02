@@ -40,7 +40,8 @@ pub(crate) mod fitted;
 #[cfg(test)]
 mod tests;
 
-pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
+pub(crate) use frame::asked;
+pub use frame::{asks, dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
 pub(crate) use thumb_rename::*;
 pub use list_draw::{list_draw};
@@ -83,12 +84,43 @@ pub use winrust_common::style::{pal, ui_face};
 // sunk surfaces: darker than the window on the dark styles, white on the light one
 // a background the user picked is used as is: darkened, a white one turned grey (#355)
 pub(crate) fn own_bg() -> bool { winrust_common::style::custom_colors().is_some_and(|c| c[0] != u32::MAX) }
-pub fn listbg() -> u32 { if own_bg() { pal().bg } else if winrust_common::style::style().light() { winrust_common::style::card() } else { mix(pal().bg, 0, 0.22) } }
+/// The colour Windows gives the track of a dark scrollbar. On glass the list has the same, or the track would be a strip of its own.
+fn gutter() -> Option<u32> {
+    thread_local!(static KNOWN: Option<u32> = unsafe { track() });
+    KNOWN.with(|k| *k)
+}
+unsafe fn track() -> Option<u32> {
+    use windows_sys::Win32::UI::Controls::{CloseThemeData, DrawThemeBackground, OpenThemeData};
+    unsafe {
+        let theme = OpenThemeData(ptr::null_mut(), w("DarkMode_Explorer::ScrollBar").as_ptr());
+        if theme == 0 { return None; }
+        let (dc, r) = (CreateCompatibleDC(ptr::null_mut()), RECT { left: 0, top: 0, right: 17, bottom: 64 });
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: r.right, biHeight: -r.bottom, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+        let mut bits = ptr::null_mut();
+        let bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
+        let mut found = None;
+        if !bmp.is_null() {
+            let old = SelectObject(dc, bmp as _);
+            const UPPER_TRACK: i32 = 7;
+            if DrawThemeBackground(theme, dc, UPPER_TRACK, 1, &r, ptr::null()) >= 0 { found = Some(GetPixel(dc, 8, 32)).filter(|c| *c != 0xFFFF_FFFF); }
+            SelectObject(dc, old);
+            DeleteObject(bmp as _);
+        }
+        DeleteDC(dc);
+        CloseThemeData(theme);
+        found
+    }
+}
+pub fn listbg() -> u32 { let light = winrust_common::style::style().light(); if !light && winrust_common::home::look().is_some_and(|l| l.clear) { return gutter().unwrap_or_else(|| mix(pal().bg, pal().text, 0.035)); } if light && winrust_common::home::look().is_some_and(|l| l.clear) { winrust_common::style::card() } else if own_bg() { pal().bg } else if winrust_common::style::style().light() { winrust_common::style::card() } else { mix(pal().bg, 0, 0.22) } }
+/// Behind the names of the columns. On glass the list is one piece with them.
+pub fn headbg() -> u32 { if winrust_common::home::look().is_some_and(|l| l.clear) { listbg() } else { pal().bg } }
 pub fn pill() -> u32 { if own_bg() { mix(pal().bg, pal().text, 0.06) } else if winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
 pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
 pub const CHROME_H: i32 = 88;
-pub const STATUS_H: i32 = 26;
+/// Of the line below the files, or of the strip with the buttons when one is to be chosen.
+pub fn status_h() -> i32 { if crate::chooser::on() && !crate::split::is_half() { crate::chooser::STRIP } else { 26 } }
 pub(crate) const LIST_MARGIN: i32 = 2; // before Name and at the right edge of grouped icon views
 
 pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
@@ -135,6 +167,8 @@ thread_local! {
     pub(crate) static SCOPE_RECT: std::cell::Cell<RECT> = const { std::cell::Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
 }
 /// The address box is taking a search (Ctrl+F, the magnifier button): what is typed is a query, not a path.
+thread_local! { /// What the empty field says on glass.
+    pub(crate) static HINT: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) }; }
 pub fn set_asking(on: bool) { ASKING.set(on); }
 pub fn asking() -> bool { ASKING.get() }
 pub fn search_query() -> Option<String> { SEARCHING.with_borrow(|q| q.clone()) }
@@ -260,6 +294,17 @@ pub(crate) fn press_t(key: i32) -> f32 {
 }
 
 /// Starts a paint pass of another child window that shares the hover / press easing (details pane).
+/// `on` for a moment already: what the pointer only passes does not light up. Asked with every frame.
+pub(crate) fn rested(key: i32, on: bool) -> bool {
+    const MS: u64 = 140;
+    thread_local!(static SINCE: RefCell<HashMap<i32, u64>> = RefCell::new(HashMap::new()));
+    SINCE.with_borrow_mut(|s| {
+        if !on { s.remove(&key); return false; }
+        let there = now().saturating_sub(*s.entry(key).or_insert_with(now)) >= MS;
+        if !there { BUSY.set(true); }
+        there
+    })
+}
 pub(crate) fn frame_begin() { BUSY.set(false); }
 /// Ends such a pass: another frame while something still eases.
 pub(crate) fn frame_end(h: HWND) { unsafe { if BUSY.get() { winrust_common::frames::next(h, 4); } else { KillTimer(h, 4); } } }

@@ -79,6 +79,18 @@ pub(crate) unsafe fn turn(list: HWND, rows: f32, row_h: i32) -> bool {
     true
 }
 
+/// Does `act` while nothing of it is to be seen: what it moves on the screen, the next paint brings.
+///
+/// For the system the list cannot be seen for that moment. One that lies on glass as a layer would really be gone then, and
+/// blink with every turn of the wheel: of that one only the screen is kept as it is.
+pub(crate) unsafe fn unseen(list: HWND, act: impl FnOnce() -> LRESULT) -> LRESULT {
+    let layer = GetWindowLongW(list, GWL_EXSTYLE) as u32 & WS_EX_LAYERED != 0;
+    if layer { LockWindowUpdate(list); } else { DefWindowProcW(list, WM_SETREDRAW, 0, 0); }
+    let result = act();
+    if layer { LockWindowUpdate(ptr::null_mut()); } else { DefWindowProcW(list, WM_SETREDRAW, 1, 0); }
+    result
+}
+
 /// Does `act`, which may take the list to other rows, and lets them slide there.
 pub(crate) unsafe fn around(list: HWND, row_h: i32, act: impl FnOnce() -> LRESULT) -> LRESULT {
     let head = head_h(list);
@@ -94,11 +106,8 @@ pub(crate) unsafe fn around(list: HWND, row_h: i32, act: impl FnOnce() -> LRESUL
     let (mut at, shown) = was.as_ref().map_or_else(|| (Animated::new(from as f32), from), |s| (s.at, s.shown));
     // the old picture, and where its first row is in it
     let old = match was { Some(s) => Some((s.all, 0)), None => seen_now(list, dc, head, w, h, from).map(|p| (p, head)) };
-    // Not the list's own answer to this message, which still moves what is on the screen: for the system nothing of the
-    // window can be seen for a moment, so the jump stays out of sight.
-    DefWindowProcW(list, WM_SETREDRAW, 0, 0);
-    let result = act();
-    DefWindowProcW(list, WM_SETREDRAW, 1, 0);
+    // Not the list's own WM_SETREDRAW, which still moves what is on the screen.
+    let result = unseen(list, act);
     let to = top();
     let (a, b) = span(shown, to, h);
     if moving || to != from {

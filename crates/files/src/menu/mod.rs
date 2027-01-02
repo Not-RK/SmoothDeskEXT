@@ -131,7 +131,8 @@ pub unsafe fn track(h: HWND, m: HMENU) -> i32 {
 
 pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     chrome::prepare(m);
-    let bg = CreateSolidBrush(pal().bg);
+    // what no row covers is nothing but glass
+    let bg = CreateSolidBrush(if chrome::glassy() && !winrust_common::style::style().light() { 0 } else { pal().bg });
     let mut info: MENUINFO = std::mem::zeroed();
     info.cbSize = size_of::<MENUINFO>() as u32;
     info.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;

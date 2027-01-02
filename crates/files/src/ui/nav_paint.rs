@@ -20,6 +20,78 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
+    draw_nav(dc, cr);
+    FOLD.with_borrow_mut(|f| if f.as_ref().is_some_and(|f| !fold_step(f, dc, &cr)) { *f = None; });
+    nav_bar::paint(dc, &cr);
+    let grip = hv(4999, NAV_DRAG.get().is_some() || rested(4999, NAV_GRIP_HOT.get()));
+    let gw = if grip > 0.05 { sc(2).max(2) } else { 1 };
+    fill(dc, rc(cr.right - gw, 0, cr.right, cr.bottom), mix(pal().line, pal().accent, grip), 0); // hairline/splitter between the pane and the list
+    if winrust_common::frost::on(hwnd) { winrust_common::frost::retouch(dc, cr, &[pal().bg, listbg()], winrust_common::frost::KEPT); }
+    FRAME.with(|f| f.show(wdc, &cr));
+    if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
+    EndPaint(hwnd, &ps);
+}
+
+/// A section on its way open or shut: the rows before the click as a picture, which is laid together with those of now.
+struct Fold { old: slide::Picture, opens: bool, at: Animated, tall: i32, was: i32, is: i32 }
+thread_local! { static FOLD: RefCell<Option<Fold>> = const { RefCell::new(None) }; }
+
+/// The lower end of row `i`.
+fn row_end(i: usize) -> i32 { NAV.with_borrow(|n| sc(8) - NAVSCROLL.get() + n.iter().take(i + 1).map(nav_h).sum::<i32>()) }
+
+/// Opens or shuts the section whose heading is row `i`. What is below it makes room, or comes up.
+unsafe fn fold(h: HWND, i: usize, sec: Section) {
+    let opens = section_folded(sec);
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut cr);
+    FOLD.set(None);
+    let old = if winrust_common::motion::enabled() && cr.right > 0 && cr.bottom > 0 {
+        let dc = GetDC(h);
+        let p = slide::Picture::new(dc, 0, cr.right, cr.bottom);
+        ReleaseDC(h, dc);
+        if let Some(p) = &p { draw_nav(p.dc, cr); }
+        p
+    } else { None };
+    let (was, tall) = (row_end(i), nav_content());
+    set_section_folded(sec, !opens);
+    NAVHOT.set(-1);
+    nav_refresh();
+    nav_scroll(h, 0);
+    let (is, tall) = (row_end(i), (nav_content() - tall).abs());
+    // no further than can be seen: it would rush through what nobody sees
+    let tall = tall.min(cr.bottom - if opens { is } else { was });
+    if let Some(old) = old.filter(|_| tall > 0) {
+        let mut at = Animated::new(0.0);
+        at.go(Instant::now(), 1.0, Some(Spring::new(22.0, 1.0)));
+        FOLD.set(Some(Fold { old, opens, at, tall, was, is }));
+        InvalidateRect(h, ptr::null(), 0);
+    }
+}
+/// Lays both pictures together in `dc`, which has the rows of now. False: it is over.
+unsafe fn fold_step(f: &Fold, dc: HDC, cr: &RECT) -> bool {
+    let now = Instant::now();
+    if f.at.left(now, 0.004).is_zero() || (f.old.w, f.old.h) != (cr.right, cr.bottom) { return false; }
+    let Some(new) = slide::Picture::new(dc, 0, cr.right, cr.bottom) else { return false };
+    BitBlt(new.dc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
+    let t = f.at.value(now).clamp(0.0, 1.0);
+    let y = (f.was as f32 + (f.is - f.was) as f32 * t).round() as i32;
+    let open = (f.tall as f32 * if f.opens { t } else { 1.0 - t }).round() as i32;
+    let put = |y: i32, h: i32, from: HDC, at: i32| { BitBlt(dc, 0, y, cr.right, h.min(cr.bottom - y).min(cr.bottom - at).max(0), from, 0, at, SRCCOPY); };
+    let bg = CreateSolidBrush(pal().bg);
+    FillRect(dc, cr, bg);
+    DeleteObject(bg);
+    // the heading and what is above it, the rows of the section as far as they are out, and what is below them
+    let up = (f.is - y).max(0);
+    put(0, y, new.dc, up);
+    let (with, at, without, below) = if f.opens { (new.dc, f.is, f.old.dc, f.was) } else { (f.old.dc, f.was, new.dc, f.is) };
+    put(y, open, with, at);
+    put(y + open, cr.bottom, without, below);
+    BUSY.set(true);
+    true
+}
+
+/// The rows, without the bar beside them.
+unsafe fn draw_nav(dc: HDC, cr: RECT) {
     let bg = CreateSolidBrush(pal().bg);
     FillRect(dc, &cr, bg);
     DeleteObject(bg);
@@ -47,10 +119,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             fill(dc, rc(sc(8), y.round() as i32 + sc(2), right, (y + h).round() as i32 - sc(2)), mix(pal().bg, pal().hover, lit), sc(10));
         }
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
-        let docked = docked_drives(n, cr.bottom, NAVSCROLL.get()).is_some();
         for (i, it, y) in pane_rows(n, cr.bottom, NAVSCROLL.get()) {
-            // the drives stay in sight while the rows above scroll: a line where those go under
-            if docked && this_pc(&it.path) { fill(dc, rc(sc(8), y - sc(4), right, y - sc(4) + 1), pal().line, 0); }
             if it.path.as_os_str().is_empty() {
                 paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_glyph);
                 continue;
@@ -99,14 +168,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             }
         }
     });
-    nav_bar::paint(dc, &cr);
-    let grip = hv(4999, NAV_DRAG.get().is_some() || NAV_GRIP_HOT.get());
-    let gw = if grip > 0.05 { sc(2).max(2) } else { 1 };
-    fill(dc, rc(cr.right - gw, 0, cr.right, cr.bottom), mix(pal().line, pal().accent, grip), 0); // hairline/splitter between the pane and the list
-    FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
-    if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
-    EndPaint(hwnd, &ps);
 }
 
 const NAV_WHEEL: usize = 6;
@@ -178,8 +240,7 @@ pub(crate) unsafe fn step_nav_anim(h: HWND) {
         NAV_W_VIS.set(cur + diff * alpha);
         winrust_common::frames::next(h, 5);
     }
-    let mut pr: RECT = std::mem::zeroed();
-    GetClientRect(GetParent(h), &mut pr);
+    let pr = crate::split::client(GetParent(h));
     layout_nav_and_list(pr.right, pr.bottom);
 }
 
@@ -189,7 +250,10 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
     match m {
         WM_PAINT => paint_nav(h),
         WM_ERASEBKGND => return 1,
-        WM_DESTROY => stop_nav_anim(h),
+        // The bar beside the rows comes or goes with the height, and they are wider or narrower then: all of it is painted, not
+        // only what is new at the bottom.
+        WM_SIZE => { InvalidateRect(h, ptr::null(), 0); }
+        WM_DESTROY => { FOLD.set(None); stop_nav_anim(h); }
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_TIMER if wp == 5 => step_nav_anim(h),
         WM_TIMER if wp == NAV_WHEEL => nav_wheel_tick(h),
@@ -209,8 +273,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if let Some((start_x, start_w)) = NAV_DRAG.get() {
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
-                let mut pr: RECT = std::mem::zeroed();
-                GetClientRect(GetParent(h), &mut pr);
+                let pr = crate::split::client(GetParent(h));
                 let new_w = ((start_w + (pt.x - start_x)) as f32 / SCALE.get().max(0.01)).round() as i32;
                 let clamped = clamp_nav_w(new_w, pr.right, SCALE.get());
                 if NAV_W_CUR.replace(clamped) != clamped && !NAV_ANIM_ON.replace(true) {
@@ -297,9 +360,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 nav_bar::press(h, y);
             } else if let Some(i) = nav_row_at(y) {
                 if let Some(sec) = NAV.with_borrow(|n| n.get(i).and_then(|it| it.sec)) {
-                    set_section_folded(sec, !section_folded(sec));
-                    NAVHOT.set(-1);
-                    nav_refresh();
+                    fold(h, i, sec);
                 } else {
                     PRESS.set((5000 + i as i32, now()));
                     InvalidateRect(h, ptr::null(), 0);

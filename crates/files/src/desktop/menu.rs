@@ -194,7 +194,6 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(m, "\u{E890}", viewmode::title(), views);
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ar: "فرز حسب", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування", pl: "Sortuj według"), sort);
         selmenu::append(m);
-        menu::item(m, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ar: "معاينة عند التمرير", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "滑鼠游標停留時預覽", uk: "Попередній перегляд при наведенні", pl: "Podgląd po najechaniu"), !preview::is_off());
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
         menu::item(m, 16, "\u{E7B3}", t!("Скрытые элементы", "Hidden items", ar: "العناصر المخفية", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", es: "Elementos ocultos", de: "Ausgeblendete Elemente", fr: "Éléments masqués", tr: "Gizli öğeler", tw: "隱藏的項目", uk: "Приховані елементи", pl: "Ukryte elementy"), SHOW_HIDDEN.load(Relaxed));
         if SHOW_HIDDEN.load(Relaxed) {
@@ -319,7 +318,6 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         13 => flip_group(&dir, Group::Date),
         58 => flip_group(&dir, Group::Type),
         14 => flip_marker(&mixed_marker()),
-        15 => { flip_marker(&preview::off_marker()); preview::reset_off_cache(); }
         18 => open_term(h, &dir),
         19 => open_code(h, std::slice::from_ref(&dir)),
         32 => flip_marker(&single_marker()),

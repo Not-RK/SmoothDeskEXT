@@ -109,7 +109,7 @@ pub(super) unsafe fn show(what: &str, later: bool) -> bool {
         PROGRESS_STYLE, x, y, ww, wh, 0 as _, 0 as _, inst, ptr::null());
     if hw.is_null() { return false; }
     WINDOW.store(hw as isize, Ordering::Relaxed);
-    ui::dark_title(hw);
+    ui::asks(hw, &[]);
     if SetTimer(hw, TIMER, 120, None) == 0 { DestroyWindow(hw); return false; }
     if later { SHOW_AT.set(Some(Instant::now() + WAIT)); return true; }
     ShowWindow(hw, SW_SHOW);

@@ -314,13 +314,26 @@ impl<'a> G<'a> {
         }
     }
 
+    /// `r` as the highlight behind an icon, by up to a pixel less: so that the icon has an exact middle there.
+    pub fn around(&self, r: R, ch: char, small: bool) -> R {
+        let (mut b, all) = ([0u8; 4], windows_sys::Win32::Foundation::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b });
+        let fit = unsafe {
+            let old = SelectObject(self.dc, self.fonts.get(if small { Font::IconsSm } else { Font::Icons }) as HGDIOBJ);
+            let fit = winrust_common::glyph::fit(self.dc as _, ch.encode_utf8(&mut b), all);
+            SelectObject(self.dc, old);
+            fit
+        };
+        R::new(fit.left, fit.top, fit.right, fit.bottom)
+    }
+
     pub fn glyph(&self, r: R, ch: char, c: Rgb, small: bool) {
         let f = if small { Font::IconsSm } else { Font::Icons };
         let mut b = [0u16; 2];
         let w = ch.encode_utf16(&mut b);
         let drawn = unsafe {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
-            let drawn = self.fonts.ink(self.dc, f, ch).is_some_and(|k| {
+            let all = windows_sys::Win32::Foundation::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b };
+            let drawn = winrust_common::glyph::centred(self.dc as _, ch.encode_utf8(&mut [0u8; 4]), all, c.c()) || self.fonts.ink(self.dc, f, ch).is_some_and(|k| {
                 SetBkMode(self.dc, TRANSPARENT as i32);
                 SetTextColor(self.dc, c.c());
                 let (x, y) = (r.l + (r.w() - k.w()) / 2 - k.l, r.t + (r.h() - k.h()) / 2 - k.t);

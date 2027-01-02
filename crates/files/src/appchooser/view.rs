@@ -91,6 +91,7 @@ pub(super) unsafe fn paint(h: HWND) {
     let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
     let old = SelectObject(dc, bmp);
     CH.with_borrow_mut(|c| if let Some(c) = c { draw(dc, cr, c); });
+    ui::asked(h, dc, cr);
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);
     DeleteObject(bmp);

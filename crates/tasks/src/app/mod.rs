@@ -263,6 +263,8 @@ pub const STARTUP_READ: u32 = WM_APP + 0x52;
 pub const STARTUP_SET: u32 = WM_APP + 0x53;
 /// The performance counters have begun to count.
 pub const COUNTING: u32 = WM_APP + 0x54;
+/// The list of video cards is there.
+pub const ARRIVED: u32 = WM_APP + 0x55;
 /// A reading out of turn, for a window that has just come.
 pub const SOON_TIMER: usize = 81;
 

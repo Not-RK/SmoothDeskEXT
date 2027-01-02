@@ -1339,7 +1339,7 @@ impl App {
             }
             Msg::Apps(mut v) => {
                 // Ours are found under the names of those they stand in for, unless there is none or one was pinned.
-                let ours = crate::parts::apps().into_iter().enumerate();
+                let ours = crate::parts::apps(true).into_iter().enumerate();
                 let ours: Vec<_> = ours.filter(|(i, a)| crate::parts::stands_for(*i, &v).is_none() || st.pins().contains(&a.id)).map(|(_, a)| a).collect();
                 v.extend(ours);
                 v.sort_by_cached_key(|a| a.name.to_lowercase());

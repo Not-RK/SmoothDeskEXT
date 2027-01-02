@@ -15,6 +15,33 @@
 
     fn titles(f: &Fence) -> Vec<String> { f.sheets.iter().map(|s| s.title.clone()).collect() }
 
+    /// Put down only when something has got under them, several of them stay as they are (#87).
+    #[test]
+    fn fences_that_stand_right_are_left_alone() {
+        use windows_sys::Win32::System::StationsAndDesktops::{CloseDesktop, CreateDesktopW, SetThreadDesktop};
+        std::thread::spawn(|| unsafe {
+            let d = CreateDesktopW(w("smooth-test-fences").as_ptr(), ptr::null(), ptr::null(), 0, 0x1000_0000, ptr::null());
+            assert!(!d.is_null() && SetThreadDesktop(d) != 0);
+            let make = |owner: HWND| CreateWindowExW(WS_EX_TOOLWINDOW, w("STATIC").as_ptr(), ptr::null(), WS_POPUP | WS_VISIBLE, 0, 0, 90, 90, owner, ptr::null_mut(), ptr::null_mut(), ptr::null());
+            let desk = make(ptr::null_mut());
+            let fences = [make(desk), make(desk), make(desk)];
+            for f in fences { lower_fence(f); }
+            assert!(fences.iter().all(|f| surface::stands(*f, desk)));
+            let order = || { let (mut v, mut h) = (vec![], GetWindow(desk, GW_HWNDPREV)); while !h.is_null() { v.push(h as isize); h = GetWindow(h, GW_HWNDPREV); } v };
+            let was = order();
+            for _ in 0..3 { for f in fences { lower_fence(f); } }
+            assert_eq!(order(), was);
+            // One that is below the desktop has to come up again.
+            for n in 0..30 {
+                SetWindowPos(fences[n % 3], HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                for f in fences { lower_fence(f); }
+                assert!(fences.iter().all(|f| surface::stands(*f, desk)), "{n}");
+            }
+            for h in fences.into_iter().chain([desk]) { DestroyWindow(h); }
+            CloseDesktop(d);
+        }).join().unwrap();
+    }
+
     #[test]
     fn each_fence_remembers_its_active_sheet_and_old_files_keep_the_last() {
         ui::set_dpi(96);

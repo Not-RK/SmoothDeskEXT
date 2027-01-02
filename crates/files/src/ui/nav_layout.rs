@@ -2,11 +2,37 @@
 use super::*;
 use super::nav_pins::NAV;
 
+/// Is the window wide enough for the pane on the left? With two folders side by side the first one keeps it for longer: it is
+/// the only one then, and the way to all other places.
+pub(crate) fn nav_fits(cw: i32) -> bool {
+    cw > sc(if crate::split::on() && !crate::split::is_half() { 520 } else { 760 })
+}
+
+/// Glass behind the window, where that was chosen. The lists and the field for addresses and names are windows of Windows that
+/// know nothing of it: each lies on it as a layer. Of the field only the text does, the rest is what the bar paints there.
+unsafe fn see_through(h: HWND) {
+    use winrust_common::frost;
+    thread_local!(static WAS: Cell<bool> = const { Cell::new(false) });
+    frost::frame(h);
+    let glass = frost::on(h);
+    if !WAS.replace(glass) && !glass { return; }
+    let (edit, lists) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), [ptr::null_mut(); 2]), |s| (s.edit, [s.main_list, s.glist])));
+    if !edit.is_null() { frost::sheer(edit, glass, 255, Some(pill())); }
+    let bar = if edit.is_null() { edit } else { GetParent(edit) };
+    for c in lists.iter().copied().chain([bar, NAVWND.get() as HWND, crate::details::window()]) { winrust_common::caption::give_edges(c); }
+    for l in lists.iter().filter(|l| !l.is_null()) { winrust_common::caption::give_edges(SendMessageW(*l, LVM_GETHEADER, 0, 0) as HWND); }
+    for l in lists.into_iter().chain([crate::details::window()]).filter(|l| !l.is_null()) {
+        let new = glass && GetWindowLongW(l, GWL_EXSTYLE) as u32 & WS_EX_LAYERED == 0;
+        frost::sheer(l, glass, if crate::details::covered() { 0 } else { frost::LIST }, None);
+        if new { super::list_proc::ground(l); }
+    }
+}
+
 /// Moves only `nav` and the file list views atomically (used during sidebar drag without repainting `chrome`).
 pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     let (active_list, main_list, glist) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), |s| (s.list, s.main_list, s.glist)));
     let nav = NAVWND.get() as HWND;
-    let (top, status) = (bar_height(nav) + chrome_height(cw), sc(STATUS_H));
+    let (top, status) = (bar_height(nav) + chrome_height(cw), sc(status_h()));
     let (mut nc_w, mut rest, mut old_client_w) = (0, 0, 0);
     if !main_list.is_null() {
         let mut wr: RECT = std::mem::zeroed();
@@ -17,13 +43,18 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         rest = (1..4).map(|k| SendMessageW(main_list, LVM_GETCOLUMNWIDTH, k, 0) as i32).sum();
         old_client_w = lr.right;
     }
-    let mut nw = if cw > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cw, SCALE.get())) } else { 0 };
+    let mut nw = if nav_fits(cw) { sc(clamp_nav_w(nav_w_vis().round() as i32, cw, SCALE.get())) } else { 0 };
     if nw > 0 && !main_list.is_null() {
         let max_nw = (cw - rest - nc_w - sc(80) - sc(LIST_MARGIN)).max(sc(NAV_MIN_W));
         nw = nw.min(max_nw);
     }
     let h = (ch - top - status).max(0);
+    // Where a file is chosen, the pane goes down to the bottom, and the strip with the buttons stands beside it.
+    let nav_h = if crate::chooser::on() && !crate::split::is_half() { h + status } else { h };
+    see_through(GetParent(nav));
     let lx = nw + sc(LIST_MARGIN);
+    // Not the strip before the list: that is painted by the window itself, and would be seen bare until then.
+    if winrust_common::frost::on(nav) { winrust_common::frost::clear(GetParent(nav), rc(lx, top, cw, top + h)); }
     let side = crate::details::window();
     let dw = crate::details::pane_w((cw - sc(LIST_MARGIN)).max(0), nw);
     let new_list_w = (cw - lx - dw).max(0);
@@ -45,7 +76,7 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     let count = 1 + (!main_list.is_null() as i32) + (!glist.is_null() as i32) + (!side.is_null() as i32);
     let mut hdwp = BeginDeferWindowPos(count);
     if !hdwp.is_null() {
-        hdwp = DeferWindowPos(hdwp, nav, ptr::null_mut(), 0, top, nw, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        hdwp = DeferWindowPos(hdwp, nav, ptr::null_mut(), 0, top, nw, nav_h, SWP_NOZORDER | SWP_NOACTIVATE);
         if !hdwp.is_null() && !side.is_null() {
             hdwp = DeferWindowPos(hdwp, side, ptr::null_mut(), cw - dw, top, dw, h, SWP_NOZORDER | SWP_NOACTIVATE | if live { SWP_NOCOPYBITS } else { 0 });
         }
@@ -57,7 +88,7 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         }
         if !hdwp.is_null() { EndDeferWindowPos(hdwp); }
     } else {
-        MoveWindow(nav, 0, top, nw, h, 1);
+        MoveWindow(nav, 0, top, nw, nav_h, 1);
         if !side.is_null() { MoveWindow(side, cw - dw, top, dw, h, 1); }
         if !main_list.is_null() { MoveWindow(main_list, lx, top, new_list_w, h, 1); }
         if !glist.is_null() { MoveWindow(glist, lx, top, new_list_w, h, 1); }
@@ -79,14 +110,14 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
 
 /// Lays out the navigation pane, the file list views and the details pane again (used while the details pane is dragged).
 pub(crate) unsafe fn relayout_pane(h: HWND) {
-    let mut pr: RECT = std::mem::zeroed();
-    GetClientRect(GetParent(h), &mut pr);
+    let pr = crate::split::client(GetParent(h));
     layout_nav_and_list(pr.right, pr.bottom);
 }
 
 /// Chrome on top, the pane on the left (hidden when the window is narrow), the list takes the rest.
 pub unsafe fn layout_children(cw: i32, ch: i32) {
     let chrome = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.tab));
+    let cw = crate::split::lay(cw, ch);
     MoveWindow(chrome, 0, bar_height(chrome), cw, chrome_height(cw), 1);
     layout_nav_and_list(cw, ch);
 }
@@ -108,30 +139,12 @@ pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
     if NAVSCROLL.replace(s) != s { InvalidateRect(hwnd, ptr::null(), 0); }
 }
 
-/// Keep This PC and its drives on screen when the pins would push them below
-/// the pane. They rejoin the scrolling list once it reaches them, so commands
-/// below the drives remain reachable. Very short panes scroll as one list.
-pub(crate) fn docked_drives(rows: &[NavItem], height: i32, scroll: i32) -> Option<(usize, i32)> {
-    let first = rows.iter().position(|it| this_pc(&it.path))?;
-    let count = rows[first..].iter().position(|it| it.path.as_os_str() == MAPDRIVE)?;
-    if count <= 1 { return None; }
-    let top = height - sc(8) - rows[first..first + count].iter().map(nav_h).sum::<i32>();
-    if top < sc(8 + compact::cur().nav_row * 2) { return None; }
-    let normal = sc(8) - scroll + rows[..first].iter().map(nav_h).sum::<i32>();
-    (normal > top).then_some((first, top))
-}
-
 /// Drawing, opening a folder and dropping files must all use the same visible rows.
 pub(crate) fn pane_rows(rows: &[NavItem], height: i32, scroll: i32) -> impl Iterator<Item = (usize, &NavItem, i32)> {
-    let dock = docked_drives(rows, height, scroll);
     let mut y = sc(8) - scroll;
     rows.iter().enumerate().filter_map(move |(i, it)| {
-        if let Some((_, pos)) = dock.filter(|&(first, _)| i == first) { y = pos; }
         let top = y;
         y += nav_h(it);
-        if let Some((first, pos)) = dock {
-            if (i < first && y > pos) || (i > first && top >= height - sc(8)) { return None; }
-        }
         (y > 0 && top < height).then_some((i, it, top))
     })
 }
@@ -177,21 +190,18 @@ mod tests {
                 ST.with_borrow_mut(|s| s.dir = dir.into());
                 let (view, drive, line) = (sc(490), sc(compact::cur().nav_drive), sc(compact::cur().nav_row));
                 assert_eq!(nav_h(&rows[14]), drive);
-                let (first, top) = docked_drives(&rows, view, 0).unwrap();
-                assert_eq!(first, 13);
-                assert_eq!(hit_row(&rows, view - 1, view, 0), None);
-                assert!(pane_rows(&rows, view, 0).filter(|(i, _, _)| *i < first).all(|(_, it, y)| y + nav_h(it) <= top));
-                assert_eq!(hit_row(&rows, top, view, 0), Some(13));
+                let scroll = rows.iter().map(nav_h).sum::<i32>() + sc(16) - view;
+                assert!(scroll > 0);
+                let top = sc(8) + 13 * line - scroll;
+                assert_eq!(hit_row(&rows, top, view, scroll), Some(13));
                 for k in 0..3 {
                     let end = top + line + (k + 1) * drive;
                     for y in [end - drive, end - 1] {
-                        assert_eq!(hit_row(&rows, y, view, 0), Some(14 + k as usize));
+                        assert_eq!(hit_row(&rows, y, view, scroll), Some(14 + k as usize));
                     }
                 }
-                let scroll = rows.iter().map(nav_h).sum::<i32>() + sc(16) - view;
                 assert_eq!(hit_row(&rows, view - sc(9), view, scroll), Some(17));
-                assert_eq!(docked_drives(&rows, sc(140), 0), None);
-                assert_eq!(docked_drives(&rows, sc(900), 0), None);
+                assert_eq!(hit_row(&rows, view - 1, view, scroll), None);
             }
         }
         set_dpi(96);

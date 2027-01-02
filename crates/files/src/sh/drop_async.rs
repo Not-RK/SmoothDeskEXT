@@ -1,8 +1,9 @@
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::atomic::{AtomicU64, Ordering}};
+use std::{cell::RefCell, collections::HashMap, fs, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
 
 thread_local! {
     static ASYNC_DROPS: RefCell<HashMap<u64, (IDataObjectAsyncCapability, DROPEFFECT)>> = RefCell::new(HashMap::new());
+    static HELD: RefCell<HashMap<u64, PathBuf>> = RefCell::new(HashMap::new());
 }
 static NEXT_ASYNC_DROP: AtomicU64 = AtomicU64::new(1);
 
@@ -23,9 +24,41 @@ fn begin_async_drop(o: Option<&IDataObject>, eff: DROPEFFECT) -> Option<u64> {
     Some(id)
 }
 
+/// 7-Zip and others unpack into a temporary folder and delete that as soon as `Drop` returns, before the transfer has begun.
+/// A source that cannot wait gets its temporary files held by second names for them: that takes no time, no room, and nothing
+/// away from the source. `None`, with `paths` as they were, when that is not needed or does not work.
+fn hold(paths: &mut Vec<PathBuf>, temp: &Path) -> Option<u64> {
+    if paths.is_empty() || !paths.iter().all(|p| p.starts_with(temp) && p.exists()) { return None; }
+    let id = NEXT_ASYNC_DROP.fetch_add(1, Ordering::Relaxed);
+    let dir = temp.join(format!("smooth-drop-{}-{id}", std::process::id()));
+    fs::create_dir(&dir).ok()?;
+    let held: std::io::Result<Vec<PathBuf>> = paths.iter().map(|p| {
+        let to = dir.join(p.file_name().ok_or(std::io::ErrorKind::InvalidInput)?);
+        link(p, &to).map(|()| to)
+    }).collect();
+    match held {
+        Ok(v) => { *paths = v; HELD.with_borrow_mut(|h| { h.insert(id, dir); }); Some(id) }
+        Err(_) => { let _ = fs::remove_dir_all(&dir); None }
+    }
+}
+
+/// `from` under another name, a folder with all that is in it. Where a disk knows no second names, a copy.
+fn link(from: &Path, to: &Path) -> std::io::Result<()> {
+    let kind = fs::symlink_metadata(from)?.file_type();
+    if kind.is_symlink() { return Err(std::io::ErrorKind::Unsupported.into()); }
+    if !kind.is_dir() { return fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(drop)); }
+    fs::create_dir(to)?;
+    for e in fs::read_dir(from)? { let e = e?; link(&e.path(), &to.join(e.file_name()))?; }
+    Ok(())
+}
+
 /// Completes a drag source's `IDataObjectAsyncCapability` on the UI thread once the background transfer ends.
 pub fn end_async_drop(id: Option<u64>, ok: bool) {
     let Some(id) = id else { return };
+    if let Some(dir) = HELD.with_borrow_mut(|h| h.remove(&id)) {
+        std::thread::spawn(move || drop(fs::remove_dir_all(dir)));
+        return;
+    }
     let Some((cap, eff)) = ASYNC_DROPS.with_borrow_mut(|m| m.remove(&id)) else { return };
     let (hr, done_eff) = if ok { (S_OK, eff.0) } else { (E_FAIL, DROPEFFECT_NONE.0) };
     unsafe { let _ = cap.EndOperation(hr, None, done_eff); }
@@ -36,13 +69,13 @@ pub fn end_async_drop(id: Option<u64>, ok: bool) {
 pub(crate) fn dispatch_drop(
     target: isize,
     o: Option<&IDataObject>,
-    paths: Vec<PathBuf>,
+    mut paths: Vec<PathBuf>,
     dir: PathBuf,
     cut: bool,
     eff: DROPEFFECT,
     after: crate::actions::AfterTransfer,
 ) -> DROPEFFECT {
-    let async_drop = begin_async_drop(o, eff);
+    let async_drop = begin_async_drop(o, eff).or_else(|| if cut { None } else { hold(&mut paths, &std::env::temp_dir()) });
     let transfer = crate::actions::DropTransfer { paths, dir, cut, async_drop, after };
     if crate::wm::DROP_TRANSFER.post(target, transfer).is_ok() {
         drop_return_effect(!cut, eff)
@@ -88,6 +121,29 @@ mod async_drop_tests {
             self.ended.lock().unwrap().push((hresult, dweffects));
             Ok(())
         }
+    }
+
+    #[test]
+    fn temporary_files_outlive_their_source() {
+        let temp = std::env::temp_dir().join(format!("smooth-hold-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+        let source = temp.join("7zE1");
+        fs::create_dir_all(source.join("a folder").join("deep")).unwrap();
+        fs::write(source.join("one.txt"), "one").unwrap();
+        fs::write(source.join("a folder").join("deep").join("two.txt"), "two").unwrap();
+        let mut paths = vec![source.join("one.txt"), source.join("a folder")];
+        let id = hold(&mut paths, &temp).unwrap();
+        fs::remove_dir_all(&source).unwrap(); // as 7-Zip does
+        assert_eq!(fs::read_to_string(&paths[0]).unwrap(), "one");
+        assert_eq!(fs::read_to_string(paths[1].join("deep").join("two.txt")).unwrap(), "two");
+        let dir = paths[0].parent().unwrap().to_path_buf();
+        end_async_drop(Some(id), true);
+        for _ in 0..100 { if dir.exists() { std::thread::sleep(std::time::Duration::from_millis(10)); } }
+        assert!(!dir.exists());
+        // What lies elsewhere stays as it is.
+        let mut other = vec![PathBuf::from(r"C:\Windows\win.ini")];
+        assert_eq!((hold(&mut other, &temp), other), (None, vec![PathBuf::from(r"C:\Windows\win.ini")]));
+        fs::remove_dir_all(&temp).unwrap();
     }
 
     #[test]

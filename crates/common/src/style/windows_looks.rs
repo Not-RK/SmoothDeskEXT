@@ -1,5 +1,6 @@
 //! Follow Windows with a pair of saved looks or built-in styles.
-use super::{Style, Theme, themes};
+use super::{Style, Theme, mix, rgb, themes};
+use smooth_shapes::color::{Color, Palette, rgb as hex};
 use std::{
     io,
     sync::{LazyLock, Mutex},
@@ -56,43 +57,14 @@ struct Selection {
 
 impl Selection {
     fn read() -> Self {
-        if std::env::var_os("WINRUST_STYLE").is_none() {
+        let pair = if std::env::var_os("WINRUST_STYLE").is_some() {
+            None // a process's existing preview override takes priority
+        } else {
             let names = windows_looks();
-            if let Some(l) = host(&names) {
-                let dark_style = match l.style {
-                    1 => Style::Mac,
-                    2 => Style::Sakura,
-                    3 => Style::Lagoon,
-                    4 => Style::Ruby,
-                    _ if l.glass => Style::Mac,
-                    _ => Style::Win11Dark,
-                };
-                let light_style = match l.style {
-                    1 => Style::Mac,
-                    2 => Style::Sakura,
-                    3 => Style::Lagoon,
-                    4 => Style::Ruby,
-                    _ if l.glass => Style::Mac,
-                    _ => Style::Win11Light,
-                };
-                let opacity = if l.glass || l.style == 1 {
-                    ((l.tint * 100.0).round() as u8).clamp(35, 95)
-                } else {
-                    100
-                };
-                return Self {
-                    light: l.light,
-                    pair: Some([light_style, dark_style].map(|style| {
-                        let mut colors = [u32::MAX; 7];
-                        colors[4] = l.accent;
-                        Look { style, colors, opacity }
-                    })),
-                };
-            }
-            let pair = if names.light.is_empty() || names.dark.is_empty() { None } else { find_pair(&names, &themes()) };
-            return Self { light: pair.is_some() && windows_is_light(), pair };
-        }
-        Self { light: false, pair: None }
+            if let Some(l) = host(&names) { return Self { light: l.light, pair: Some([(Style::Win11Light, false), (Style::Normal, true)].map(|(style, dark)| Look { style, colors: host_colors(dark, l), opacity: 100 })) }; }
+            if names.light.is_empty() || names.dark.is_empty() { None } else { find_pair(&names, &themes()) }
+        };
+        Self { light: pair.is_some() && windows_is_light(), pair }
     }
 
     fn active(&self) -> Option<Look> {
@@ -111,6 +83,25 @@ pub fn windows_looks() -> WindowsLooks {
 fn host(names: &WindowsLooks) -> Option<crate::home::Look> {
     let picked = !names.light.is_empty() && !names.dark.is_empty() || super::read_file("style.txt").is_some();
     crate::home::look().filter(|_| !picked)
+}
+
+/// The colours of its windows, in the order of `Pal`: ground, line, hover, active, accent, text, dim. Mostly only the accent is
+/// its own. See-through windows take the palette of the bar, laid over its opaque ground, so that they have the same tint.
+fn host_colors(dark: bool, l: crate::home::Look) -> [u32; 7] {
+    if !l.clear {
+        let mut colors = [u32::MAX; 7];
+        colors[4] = l.accent;
+        return colors;
+    }
+    let [r, g, b, _] = l.accent.to_le_bytes().map(u32::from);
+    let p = Palette::new(dark, hex(r << 16 | g << 8 | b), l.tint);
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let flat = |c: Color| rgb(byte(c.r), byte(c.g), byte(c.b));
+    let bg = flat(p.solid);
+    let over = |c: Color| mix(bg, flat(c), c.a);
+    let accent = flat(p.accent);
+    let active = mix(over(if dark { p.raised } else { p.well }), accent, if dark { 0.42 } else { 0.22 });
+    [bg, over(p.line), over(p.track), active, accent, flat(p.text), over(p.dim)]
 }
 
 fn find_pair(names: &WindowsLooks, themes: &[Theme]) -> Option<[Look; 2]> {
@@ -177,6 +168,18 @@ pub(super) fn clear() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_see_through_windows_take_the_tint_of_the_bar() {
+        let mut l = crate::home::Look { light: false, accent: rgb(160, 130, 240), lang: crate::Lang::En, clear: false, glass: true, tint: 0.62, square: false, typing_filters: false, flies: false };
+        assert_eq!(host_colors(true, l).map(|c| c == u32::MAX), [true, true, true, true, false, true, true]);
+        l.clear = true;
+        for dark in [true, false] {
+            let [bg, _, hover, active, _, text, _] = host_colors(dark, l);
+            assert!((bg >> 16 & 255) > (bg >> 8 & 255), "bluer than green, not grey");
+            assert!(bg != hover && hover != active && bg != text);
+        }
+    }
 
     #[test]
     fn builtins_need_no_saved_looks_and_can_pair_with_one() {

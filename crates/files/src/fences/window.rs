@@ -26,7 +26,7 @@ pub(crate) unsafe extern "system" fn fence_proc(h: HWND, m: u32, wp: WPARAM, lp:
         WM_WINDOWPOSCHANGING => {
             if lp != 0 {
                 let pos = &mut *(lp as *mut WINDOWPOS);
-                if pos.flags & SWP_NOZORDER == 0 { pos.hwndInsertAfter = HWND_BOTTOM; }
+                if pos.flags & SWP_NOZORDER == 0 && !surface::LIFTED.get() { pos.hwndInsertAfter = HWND_BOTTOM; }
             }
             0
         }

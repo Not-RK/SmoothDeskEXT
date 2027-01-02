@@ -20,29 +20,35 @@ impl App {
             return;
         }
         g.fill(lay.nav, th.nav);
+        let menu = g.around(lay.nav_toggle.inset(g.px(4.0)), '\u{E700}', false);
         let lit = motion::glow("menu", ui.hit == Hit::NavToggle, lay.nav_toggle);
         if lit > 0.0 {
-            g.soft(lay.nav_toggle.inset(g.px(4.0)), g.px(12.0), th.nav.lerp(th.sel, lit));
+            g.soft(menu, g.px(12.0), th.nav.lerp(th.sel, lit));
         }
-        g.glyph(lay.nav_toggle, '\u{E700}', th.text, false);
+        g.glyph(menu, '\u{E700}', th.text, false);
         // one highlight glides after the pointer, and the marker to the page that was chosen
-        let pill = |r: &R| R::new(r.l + g.px(4.0), r.t + g.px(2.0), r.r - g.px(4.0), r.b - g.px(1.0));
-        let over = lay.nav_items.iter().enumerate().find(|(i, _)| ui.hit == Hit::Nav(*i)).map(|(_, r)| pill(r));
-        if let (Some((top, lit)), Some(first)) = (motion::follow("pages", over.map(|r| r.t as f32), lay.nav), lay.nav_items.first().map(pill)) {
+        let narrow = g.px(NAV_W);
+        // where the icon stands, and the highlight around it, which also goes around the name when the bar is wide
+        let cell = |i: usize, r: &R| g.around(R::new(r.l + g.px(4.0), r.t + g.px(2.0), r.l + narrow - g.px(4.0), r.b - g.px(1.0)), NAV[i].1, false);
+        let pill = |i: usize, r: &R| { let c = cell(i, r); R { r: if lay.nav.w() > narrow { r.r - g.px(4.0) } else { c.r }, ..c } };
+        let over = lay.nav_items.iter().enumerate().find(|(i, _)| ui.hit == Hit::Nav(*i)).map(|(i, r)| pill(i, r));
+        if let Some((top, lit)) = motion::follow("pages", over.map(|r| r.t as f32), lay.nav) {
+            let first = over.or_else(|| lay.nav_items.first().map(|r| pill(0, r))).unwrap_or(lay.nav);
             g.soft_at(first, top, top + first.h() as f32, g.px(12.0), th.nav.lerp(th.sel, lit * 0.6));
         }
-        if let Some(at) = NAV.iter().position(|n| n.0 == ui.page).and_then(|i| lay.nav_items.get(i)).map(pill) {
+        if let Some(at) = NAV.iter().position(|n| n.0 == ui.page).and_then(|i| lay.nav_items.get(i).map(|r| pill(i, r))) {
             let (top, bottom) = motion::marker("page marker", at.t as f32, at.b as f32, lay.nav);
             g.soft_at(at, top, bottom, g.px(12.0), th.sel);
         }
         // the names fade in while the bar gets wider
-        let (narrow, wide) = (g.px(NAV_W), g.px(NAV_W_OPEN));
+        let wide = g.px(NAV_W_OPEN);
         let open = ((lay.nav.w() - narrow) as f32 / (wide - narrow).max(1) as f32).clamp(0.0, 1.0);
         for (i, r) in lay.nav_items.iter().enumerate() {
             let (page, icon, label) = NAV[i];
-            let r = &R { t: pill(r).t, b: pill(r).b, ..*r }; // in the middle of its highlight
+            let c = cell(i, r);
+            let r = &R { t: c.t, b: c.b, ..*r }; // in the middle of its highlight
             let sel = motion::glow(("page", i), page == ui.page, lay.nav_items[i]);
-            g.glyph(R::new(r.l, r.t, r.l + narrow, r.b), icon, th.text.lerp(th.accent, sel), false);
+            g.glyph(c, icon, th.text.lerp(th.accent, sel), false);
             if open > 0.02 {
                 let from = g.px(8.0 * (1.0 - open as f64));
                 g.with_clip(lay.nav, || g.text(R::new(r.l + narrow - from, r.t, r.l + wide - g.px(8.0), r.b), label, Font::Ui, th.nav.lerp(th.text, open)));
@@ -65,13 +71,14 @@ impl App {
         for (r, btn, label, glyph) in &lay.buttons {
             let enabled = self.btn_enabled(ui, d, *btn);
             let hov = enabled && ui.hit == Hit::Button(*btn);
+            let caption = !label.is_empty() && r.w() > g.px(ICON_BTN_W);
+            let r = &g.around(*r, *glyph, true);
             let lit = motion::glow(("button", *btn as usize), hov, *r);
             if lit > 0.0 {
                 g.soft(*r, g.px(12.0), th.bg.lerp(th.sel, lit));
             }
             let c = if enabled { th.text } else { th.dim.lerp(th.bg, 0.35) };
             // Centre the visible glyph and caption together at each DPI.
-            let caption = !label.is_empty() && r.w() > g.px(ICON_BTN_W);
             let icon = g.small_icon_width(*glyph);
             let gap = g.px(8.0);
             let text = if caption { g.text_w(label, Font::Ui) } else { 0 };

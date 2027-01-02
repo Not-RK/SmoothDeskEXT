@@ -38,11 +38,12 @@ pub(crate) fn new_button_w() -> i32 {
 
 // Allow room for the full command strip and the breadcrumbs before sharing a row.
 // Use only the client width so navigation and search never move the file list vertically.
-fn separate_address(cw: i32) -> bool { cw < sc(1100) }
+/// Two folders side by side do the same, so that their lists begin at the same height.
+fn separate_address(cw: i32) -> bool { crate::split::narrower(cw) < sc(1100) }
 
 /// Where the chrome begins in the window `h` or in the one around its child `h`: below the title bar.
 pub(crate) fn bar_height(h: HWND) -> i32 {
-    winrust_common::caption::height(unsafe { GetAncestor(h, GA_ROOT) })
+    winrust_common::caption::height(crate::split::root(h))
 }
 
 pub(crate) fn chrome_height(cw: i32) -> i32 {
@@ -120,11 +121,15 @@ pub unsafe fn tab_at(chrome: HWND, x: i32, y: i32) -> Option<usize> {
 pub(crate) unsafe fn other_explorer_at(sp: POINT, own: HWND) -> HWND {
     let hit = WindowFromPoint(sp);
     if hit.is_null() { return ptr::null_mut(); }
-    let root = GetAncestor(hit, GA_ROOT);
-    if root.is_null() || root == own { return ptr::null_mut(); }
-    let mut cls = [0u16; 32];
-    let n = GetClassNameW(root, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
-    if String::from_utf16_lossy(&cls[..n.min(cls.len())]) == "RustExplorer" { root } else { ptr::null_mut() }
+    // the nearest one: in a window there may be another as its half
+    let mut root = hit;
+    loop {
+        let mut cls = [0u16; 32];
+        let n = GetClassNameW(root, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+        if String::from_utf16_lossy(&cls[..n.min(cls.len())]) == "RustExplorer" { return if root == own { ptr::null_mut() } else { root }; }
+        root = GetAncestor(root, GA_PARENT);
+        if root.is_null() { return root; }
+    }
 }
 
 /// Tells another explorer window that a dragged tab is over it at screen point `sp`; Some(slot) = it accepted the drop.
@@ -179,7 +184,7 @@ pub unsafe fn clear_remote_tab_drag(_h: HWND) {
 }
 
 pub(crate) fn hit(l: &Layout, x: i32, y: i32) -> i32 {
-    for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) && l.tabs.len() > 1 { return CLOSE + i as i32; } }
+    for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) && (l.tabs.len() > 1 || crate::split::on()) { return CLOSE + i as i32; } }
     for (i, t) in l.tabs.iter().enumerate() { if inside(t, x, y) { return TAB + i as i32; } }
     for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (TABS_PREV, &l.tabs_prev), (TABS_NEXT, &l.tabs_next), (PLUS, &l.plus)] {
         if inside(r, x, y) { return k; }
@@ -224,7 +229,9 @@ pub fn place_edit(chrome: HWND) {
         } else {
             sc(16)
         };
-        MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(40) - right_pad).max(0), eh, 1);
+        // its text begins where that of the path did, so that nothing moves when it is clicked
+        let left = sc(45);
+        MoveWindow(edit, p.left + left, (p.top + p.bottom - eh) / 2, (p.right - p.left - left - right_pad).max(0), eh, 1);
         if GetFocus() != edit { ShowWindow(edit, SW_HIDE); } // the path parts are painted instead until the pill is clicked
     }
 }

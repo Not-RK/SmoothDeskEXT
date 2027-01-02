@@ -21,6 +21,7 @@ lastwave-core = { path = "../lastwave-core" }
 lastwave-ytmusic = { path = "../lastwave-ytmusic" }
 rust-explorer = { path = "../files" }
 rtaskmgr-win32 = { path = "../tasks" }
+smooth-terminal = { path = "../terminal" }
 winrust-common = { path = "../common", features = ["apps"] }
 smooth-core.workspace = true
 smooth-motion.workspace = true

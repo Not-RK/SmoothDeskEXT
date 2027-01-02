@@ -8,7 +8,34 @@ const GO_MS: f32 = 190.0;
 
 #[derive(Clone, Copy)]
 struct Row { id: u32, data: usize, state: u32, at: RECT }
-thread_local! { static LAST: Cell<Option<Row>> = const { Cell::new(None) }; }
+thread_local! {
+    static LAST: Cell<Option<Row>> = const { Cell::new(None) };
+    /// The highlighted row as it was on the screen when something was last pressed, with the glass it lies on, and where.
+    static SEEN: RefCell<Option<(POINT, Vec<u32>)>> = const { RefCell::new(None) };
+}
+
+/// The highlight of a row: where it is, and its size.
+fn inner(row: &Row) -> (POINT, i32, i32) {
+    let side = sc(draw::PAD);
+    (POINT { x: row.at.left + side, y: row.at.top }, row.at.right - row.at.left - 2 * side, row.at.bottom - row.at.top)
+}
+
+/// Hears what the menu is about to hear. Once it is closed there is no glass to make a picture of.
+unsafe extern "system" fn pressed(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if code == MSGF_MENU as i32 && matches!((*(l as *const MSG)).message, WM_LBUTTONUP | WM_RBUTTONUP | WM_KEYDOWN | WM_CHAR) {
+        if let Some((at, w, h)) = LAST.get().map(|r| inner(&r)).filter(|r| r.1 > 0 && r.2 > 0) {
+            let seen = canvas(w, h, |dc, bits| {
+                let screen = GetDC(ptr::null_mut());
+                let done = BitBlt(dc, 0, 0, w, h, screen, at.x, at.y, SRCCOPY) != 0;
+                ReleaseDC(ptr::null_mut(), screen);
+                GdiFlush();
+                done.then(|| bits.to_vec())
+            });
+            SEEN.set(seen.flatten().map(|s| (at, s)));
+        }
+    }
+    CallNextHookEx(ptr::null_mut(), code, w, l)
+}
 
 /// The highlighted row was drawn: it may be the one that is picked.
 pub(super) unsafe fn note(di: &DRAWITEMSTRUCT) {
@@ -29,7 +56,10 @@ pub unsafe fn picked(track: impl FnOnce() -> i32) -> i32 {
     let mut fades = 0i32;
     SystemParametersInfoW(SPI_GETSELECTIONFADE, 0, (&raw mut fades).cast(), 0);
     if fades != 0 { SystemParametersInfoW(SPI_SETSELECTIONFADE, 0, ptr::null_mut(), 0); }
+    SEEN.set(None);
+    let hook = if chrome::glassy() { SetWindowsHookExW(WH_MSGFILTER, Some(pressed), ptr::null_mut(), windows_sys::Win32::System::Threading::GetCurrentThreadId()) } else { ptr::null_mut() };
     let id = track();
+    if !hook.is_null() { UnhookWindowsHookEx(hook); }
     if fades != 0 { SystemParametersInfoW(SPI_SETSELECTIONFADE, 0, 1 as _, 0); }
     if let Some(row) = LAST.take().filter(|r| id != 0 && r.id == id as u32 && winrust_common::motion::enabled()) { fade(row); }
     id
@@ -75,21 +105,32 @@ pub(crate) unsafe fn put(win: HWND, dc: HDC, at: POINT, (w, h): (i32, i32), alph
 
 unsafe fn fade(row: Row) {
     let side = sc(draw::PAD);
-    let (w, h) = (row.at.right - row.at.left - 2 * side, row.at.bottom - row.at.top);
+    let (at, w, h) = inner(&row);
+    let seen = SEEN.take().filter(|s| (s.0.x, s.0.y, s.1.len()) == (at.x, at.y, (w * h) as usize));
     if w <= 0 || h <= 0 { return; }
-    let r = draw::hover_r() as f32 / 2.0;
+    let r = crate::ui::across(RECT { left: 0, top: 0, right: w, bottom: h }, draw::hover_r()) as f32 / 2.0;
     let shot = canvas(w, h, |dc, bits| {
+        if let Some((_, seen)) = &seen {
+            bits.copy_from_slice(seen);
+            cut(bits, w, r, None);
+            return Some(bits.to_vec());
+        }
         let mut di: DRAWITEMSTRUCT = std::mem::zeroed();
         (di.CtlType, di.itemID, di.itemData, di.itemState, di.hDC) = (ODT_MENU, row.id, row.data, row.state, dc);
         di.rcItem = RECT { left: -side, top: 0, right: w + side, bottom: h };
-        if !message(ptr::null_mut(), WM_DRAWITEM, &di as *const _ as LPARAM) { return None; }
+        // Solid: nothing is behind it any more, and what glass leaves out would be black here.
+        if !draw::solid(&di) { return None; }
         GdiFlush();
+        // the ground of the menu is mixed into the edge of the corners
+        let own = bits[(w / 2) as usize];
+        for (i, p) in bits.iter_mut().enumerate() {
+            if halo::outside(i as i32 % w, i as i32 / w, w, h, r) > -1.5 { *p = own; }
+        }
         cut(bits, w, r, None);
         Some(bits.to_vec())
     });
     LAST.set(None);
     let Some(shot) = shot.flatten() else { return };
-    let at = POINT { x: row.at.left + side, y: row.at.top };
     // on its own: what was picked may keep this thread busy
     let _ = std::thread::Builder::new().name("menu-fade".into()).spawn(move || unsafe {
         let class = crate::w("STATIC");

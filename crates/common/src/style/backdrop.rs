@@ -11,9 +11,8 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     }
     let s = style();
     let ruby = s == Style::Ruby;
-    let mac = s == Style::Mac;
     let glows = s.glows();
-    if s != Style::Road && !ruby && !mac && glows.is_none() {
+    if s != Style::Road && !ruby && glows.is_none() {
         return;
     }
     let mut g: *mut GpGraphics = std::ptr::null_mut();
@@ -26,15 +25,6 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     if let Some(glows) = glows {
         unsafe {
             tinted(g, r, glows, argb);
-            GdipDeleteGraphics(g);
-        }
-        return;
-    }
-    if mac {
-        let p = pal();
-        let glass_glows = [mix(p.bg, p.accent, 0.55), mix(p.bg, rgb(255, 255, 255), 0.14), mix(p.bg, p.accent, 0.35)];
-        unsafe {
-            tinted(g, r, glass_glows, argb);
             GdipDeleteGraphics(g);
         }
         return;

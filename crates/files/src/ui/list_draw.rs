@@ -115,6 +115,35 @@ pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
     }
 }
 
+/// A picture and its name, with a highlight in the look of the rows: that of Windows has sharp corners and a blue of its own,
+/// and it cannot be had without it. False: the list is to paint it.
+unsafe fn card(cd: &NMLVCUSTOMDRAW) -> bool {
+    let (list, i, dc) = (cd.nmcd.hdr.hwndFrom, cd.nmcd.dwItemSpec, cd.nmcd.hdc);
+    let place = |what: u32| { let mut r = rc(what as i32, 0, 0, 0); (SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) != 0).then_some(r) };
+    let (Some(all), Some(pic), Some(label)) = (place(LVIR_BOUNDS), place(LVIR_ICON), place(LVIR_LABEL)) else { return false };
+    let state = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED | LVIS_CUT) as isize) as u32;
+    let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_NORMAL as usize, 0) as HIMAGELIST;
+    let mut name = [0u16; 300];
+    let mut it: LVITEMW = std::mem::zeroed();
+    (it.mask, it.iItem, it.pszText, it.cchTextMax) = (LVIF_IMAGE | LVIF_TEXT, i as i32, name.as_mut_ptr(), name.len() as i32);
+    let (mut iw, mut ih) = (0, 0);
+    if himl == 0 || ImageList_GetIconSize(himl, &mut iw, &mut ih) == 0 || SendMessageW(list, LVM_GETITEMW, 0, &mut it as *mut _ as isize) == 0 { return false; }
+    let (sel, hot) = (state & (LVIS_SELECTED | LVIS_DROPHILITED) != 0, cd.nmcd.uItemState & CDIS_HOT != 0);
+    fill(dc, all, listbg(), 0);
+    if sel || hot { fill(dc, rc(all.left + sc(3), all.top, all.right - sc(3), all.bottom), card_bg(sel, hot, GetFocus() == list), sc(10)); }
+    let (x, y) = ((pic.left + pic.right - iw) / 2, pic.top + PIC_TOP);
+    let how = ILD_TRANSPARENT | if state & LVIS_CUT != 0 { ILD_BLEND50 } else { 0 };
+    ImageList_DrawEx(himl, it.iImage, dc, x, y, 0, 0, 0xFFFF_FFFF, listbg(), how);
+    // the text may be elsewhere now: a list without texts of its own gives the address of one
+    let mut r = label;
+    SetBkMode(dc, TRANSPARENT as i32);
+    SetTextColor(dc, pal().text);
+    DrawTextW(dc, it.pszText, -1, &mut r, DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS | DT_NOPREFIX);
+    true
+}
+/// How far below the top of its place a picture begins.
+const PIC_TOP: i32 = 2;
+
 pub(crate) const ROW_TIMER: usize = 0x52_57;
 const COME_MS: f32 = 160.0;
 thread_local! {
@@ -169,7 +198,9 @@ const FRESH_MS: u64 = 50;
 /// picture kept of the list would have the veil in it.
 pub(crate) fn coming(list: HWND) -> bool {
     winrust_common::motion::enabled()
-        && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == list && !s.thumbs && COMING.with_borrow(|c| c.0 == s.dir && (now().saturating_sub(c.1) as f32) < COME_MS)))
+        && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == list && !s.thumbs && !s.dir.as_os_str().is_empty()
+            // not begun yet: the first picture of a folder, too, has to have all of its rows and not only the one under the pointer
+            && COMING.with_borrow(|c| c.0 != s.dir || (now().saturating_sub(c.1) as f32) < COME_MS)))
 }
 
 /// The window appears now, and what was painted before nobody has seen: the list comes in from here on.
@@ -236,6 +267,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
         // the list paints the pictures and labels; the drag box sits above them
         return match cd.nmcd.dwDrawStage {
             CDDS_PREPAINT => type_badges::prepaint(),
+            CDDS_ITEMPREPAINT if card(cd) => { type_badges::draw_item(cd); CDRF_SKIPDEFAULT as isize }
             CDDS_ITEMPREPAINT => CDRF_NOTIFYPOSTPAINT as isize,
             CDDS_ITEMPOSTPAINT => type_badges::draw_item(cd),
             CDDS_POSTPAINT => {

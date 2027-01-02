@@ -5,6 +5,8 @@ pub(crate) use events::dispatch_loop_key;
 
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if !desk() && chooser::before(h, m, wp, lp) { return 0; }
+        if !desk() && split::before(h, m, wp, lp) { return if m == WM_SETCURSOR { 1 } else { 0 }; }
         if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
         if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && !ui::searching() && folders::changed_is(lp, &cur_dir()) { reload_kept(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {
@@ -83,8 +85,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 desk::work_area_changed();
                 if m == WM_DISPLAYCHANGE {
                     reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
-                    let (vx, vy, vw, vh) = virt();
-                    SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
+                    desk::under::cover(h);
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
                     InvalidateRect(h, ptr::null(), 1);
                 } else if wp == SPI_SETDESKWALLPAPER as usize {
@@ -118,13 +119,17 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             WM_SIZE => {
                 let list = ST.with_borrow(|st| st.list);
-                let (cw, ch) = ((lp & 0xFFFF) as i32, ((lp >> 16) & 0xFFFF) as i32);
+                // Shown for the first time a window is told of the size it would have with the border of Windows, which ours has not.
+                let mut c = RECT::default();
+                GetClientRect(h, &mut c);
+                let (cw, ch) = (c.right, c.bottom);
                 if desk() {
                     if wp == SIZE_MINIMIZED as usize { ShowWindow(h, SW_SHOWNOACTIVATE); return 0; } // else a lone "rs-desktop" title bar (#3423)
                     place_desk_list(list);
                     desk::size_workerw(cw, ch); desk::check_live(h, list);
                 } else {
                     static WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
+                    details::uncover();
                     ui::layout_children(cw, ch);
                     InvalidateRect(h, ptr::null(), 0);
                     if wp == SIZE_MINIMIZED as usize {
@@ -162,8 +167,18 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 let (slot, dir) = *Box::from_raw(wp as *mut (usize, PathBuf));
                 ui::clear_remote_tab_drag(h);
                 tab_insert(h, slot, dir, true);
-                if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-                winrust_common::fg::force(h);
+                split::front(h);
+                0
+            }
+            wm::WM_HALF => { split::on_message(h, wp, lp); 0 }
+            // a half has no scale of its own, the window around it is told of a new one
+            0x02E3 if split::is_half() && ui::sc(96) as u32 != GetDpiForWindow(h) => { // WM_DPICHANGED_AFTERPARENT
+                ui::set_dpi(GetDpiForWindow(h));
+                rescale_thumbs();
+                ui::restyle(h);
+                let mut client = RECT::default();
+                GetClientRect(h, &mut client);
+                ui::layout_children(client.right, client.bottom);
                 0
             }
             WM_TAB => {
@@ -178,6 +193,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             wm::WM_UI => on_ui(h, wp, lp),
             // WM_DEVICECHANGE: a drive came or went (device tree changed, arrival, removal): debounce so bus resets don't stall (#186)
             0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { SetTimer(h, 9, 400, None); 1 }
+            WM_ERASEBKGND if !desk() && winrust_common::frost::on(h) => 1,
             WM_ERASEBKGND if desk() && desk::erase(wp as _, h) => 1,
             WM_WINDOWPOSCHANGING if desk() => { // the desktop never rises above other windows
                 let wp = &mut *(lp as *mut WINDOWPOS);
@@ -293,8 +309,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
-            WM_CLOSE if defer_job_close(h) => 0,
-            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); listing::pictures::clear_inbox(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_CLOSE if !desk() && split::leaving(h) => 0,
+            WM_CLOSE if !desk() && { split::let_go(); defer_job_close(h) } => 0,
+            WM_DESTROY => { split::let_go(); fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); listing::pictures::clear_inbox(); thumbicons::clear_cache(); if !desk() && !split::is_half() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }
