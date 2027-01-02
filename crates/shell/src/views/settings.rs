@@ -421,6 +421,9 @@ fn rows(l: &mut List, p: Page) {
                 "",
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
+            if cfg.look.glass != Glass::Solid {
+                l.toggle("Keep glass when Windows transparency is off", "Uses frosted glass blur even when Windows Transparency effects are disabled", cfg.look.force_glass, |c| c.look.force_glass ^= true);
+            }
             l.pick(
                 "Files & Tasks style",
                 "Theme and blur for File Manager and Task Manager",

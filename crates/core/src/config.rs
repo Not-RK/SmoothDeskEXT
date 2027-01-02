@@ -305,6 +305,8 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    /// Keep frosted glass blur active even when Windows Transparency effects are disabled.
+    pub force_glass: bool,
     /// How round the corners of islands, buttons, panels, menus and windows are, in per cent. At 0 they are square.
     pub corners: f32,
     /// 0.3 (clear) – 0.95 (nearly solid).
@@ -518,6 +520,7 @@ impl Default for Look {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            force_glass: false,
             corners: 100.0,
             tint: 0.62,
             accent: String::new(),

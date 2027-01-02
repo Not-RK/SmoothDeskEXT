@@ -137,8 +137,8 @@ fn look() -> home::Look {
     home::Look {
         light,
         accent: byte(accent.r) | byte(accent.g) << 8 | byte(accent.b) << 16,
-        clear: sys.transparency && cfg.look.glass != smooth_core::config::Glass::Solid,
-        glass: sys.transparency && cfg.look.glass != smooth_core::config::Glass::Solid,
+        clear: (sys.transparency || cfg.look.force_glass) && cfg.look.glass != smooth_core::config::Glass::Solid,
+        glass: (sys.transparency || cfg.look.force_glass) && cfg.look.glass != smooth_core::config::Glass::Solid,
         tint: cfg.look.tint,
         square: square(&cfg.look),
         typing_filters: true,

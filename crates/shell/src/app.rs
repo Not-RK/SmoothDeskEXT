@@ -1578,10 +1578,11 @@ impl App {
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+        (!self.st.look.transparency && !self.st.cfg.look.force_glass) || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
-        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
+        self.st.cfg.look.glass == Glass::Wallpaper
+            || (self.st.cfg.look.glass == Glass::Live && (!util::win11() || (!self.st.look.transparency && self.st.cfg.look.force_glass)))
     }
     pub fn restyle(&mut self) {
         let solid = self.solid();
