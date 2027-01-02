@@ -113,7 +113,7 @@ impl App {
             return;
         }
         let along = self.screens[n].along(self.last.0, self.last.1);
-        self.screens[n].touched(self.motion, along);
+        self.screens[n].touched(self.motion, along, self.st.cfg.bar.edge_glow);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {

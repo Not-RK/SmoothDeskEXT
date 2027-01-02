@@ -1913,7 +1913,7 @@ impl App {
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
             let full = [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id));
             let desktop = || wins::desktop_shown(smooth_core::rect(s.m.x as f32, s.m.y as f32, s.m.w as f32, s.m.h as f32));
-            if self.xbox || scaled.contains(&s.m.id) || full && !desktop() {
+            if full && !desktop() {
                 covered.push(s.m.id);
             }
         }

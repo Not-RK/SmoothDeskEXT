@@ -1164,9 +1164,9 @@ impl Overlay {
         }
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
-    pub fn touched(&mut self, motion: Motion, along: f32) {
+    pub fn touched(&mut self, motion: Motion, along: f32, edge_glow: bool) {
         let time = motion.bloom();
-        if time.is_zero() || self.side == Side::Here || !st.cfg.bar.edge_glow {
+        if time.is_zero() || self.side == Side::Here || !edge_glow {
             return;
         }
         if self.side == Side::Gone {
