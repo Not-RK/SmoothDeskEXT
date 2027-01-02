@@ -7,7 +7,7 @@ use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke};
 use crate::ui::Role;
 use crate::uia::Ask;
-use crate::views::{settings, topic};
+use crate::views::{settings, start, topic};
 use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
@@ -191,9 +191,9 @@ impl App {
                         self.grab = Grab::SheetResize { right, bottom, start: (px, py), orig: (r.w, r.h), pos: (r.x, r.y) };
                         self.resize_sheet(n, x, y);
                     }
-                    (Slot::Panel, Some(key)) if (key == start::RESIZE_R || key == start::RESIZE_B || key == start::RESIZE_BR) && far > SHEET_DRAG => {
+                    (Slot::Pop, Some(key)) if (key == start::RESIZE_R || key == start::RESIZE_B || key == start::RESIZE_BR) && far > SHEET_DRAG => {
                         let (slot, place, px, py, key) = (*slot, *place, *px, *py, key.clone());
-                        let Some((r, true)) = self.screens[n].surface(Slot::Panel).map(|s| (s.rect, s.what == What::Start)) else { return };
+                        let Some((r, true)) = self.screens[n].surface(Slot::Pop).map(|s| (s.rect, s.what == What::Start)) else { return };
                         self.hide_tip();
                         self.feel(n, slot, place, None);
                         let right = key == start::RESIZE_R || key == start::RESIZE_BR;
