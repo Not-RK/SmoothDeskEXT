@@ -57,6 +57,8 @@ pub enum Ev {
     Shell(u32, isize),
     Clipboard,
     Settings(u32),
+    /// The variables that programs are started with.
+    Environment,
     Display,
     /// Woke up from sleep.
     Resumed,
@@ -280,7 +282,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 return DefWindowProcW(h, m, w, l);
             }
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
-            WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
+            WM_SETTINGCHANGE => {
+                let env = l.0 != 0 && unsafe { PCWSTR(l.0 as *const u16).to_string() }.is_ok_and(|s| s.eq_ignore_ascii_case("Environment"));
+                push(if env { Ev::Environment } else { Ev::Settings(w.0 as u32) });
+            }
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
             WM_POWERBROADCAST => match w.0 as u32 {
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),

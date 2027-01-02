@@ -204,6 +204,7 @@ unsafe fn run(mut bar: Toolbar) {
                 let mut hover = 0;
                 // Keep the STATIC control's initial erase off screen until the full dimmed frame is ready.
                 SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+                let before = GetForegroundWindow();
                 ShowWindow(hwnd, SW_SHOW);
                 SetForegroundWindow(hwnd);
                 SetFocus(hwnd);
@@ -364,6 +365,9 @@ unsafe fn run(mut bar: Toolbar) {
                 DeleteDC(atlas_dc);
                 DeleteObject(sheet);
                 DeleteObject(edge);
+                if GetForegroundWindow() == hwnd && IsWindowVisible(before) != 0 && IsIconic(before) == 0 {
+                    SetForegroundWindow(before);
+                }
                 ShowWindow(hwnd, SW_HIDE);
                 if let Some(r) = chosen {
                     GdiFlush();

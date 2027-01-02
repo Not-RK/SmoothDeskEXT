@@ -28,6 +28,11 @@ pub struct At {
     pub y: f32,
 }
 
+/// The window of an app that comes after the one in use: the one at the very back, so that clicking again goes through all of them.
+fn after(windows: &[isize], active: isize) -> isize {
+    windows.iter().rev().copied().find(|h| *h != active).unwrap_or(active)
+}
+
 impl App {
     /// Re-read the icon-theme folder, apply the chosen pack and drop every picture/art of the old one.
     pub(crate) fn refresh_icon_theme(&mut self) {
@@ -311,6 +316,17 @@ impl App {
             Act::StashCopy(id) => self.copy_item(id),
             Act::Sort(s) => self.sort_clips(s),
             Act::Edit(p) => self.draw_on(p),
+            Act::StashQr(id) => {
+                let on = self.st.qr != Some(id);
+                if !matches!(self.panel(), Some(What::Clips)) {
+                    self.open(What::Clips, Some(at.monitor), None);
+                }
+                if let Some(i) = self.st.clips.iter().position(|c| *c == id) {
+                    self.st.selected = i;
+                }
+                self.st.qr = on.then_some(id);
+                self.dirty |= topic::LISTS | topic::SEARCH;
+            }
             Act::StashPin(id) => {
                 if let Some(i) = self.st.stash.items.iter_mut().find(|i| i.id == id) {
                     i.pinned ^= true;
@@ -919,11 +935,10 @@ impl App {
                 self.poke(id, Poke::Dip);
                 self.genie_window(w[i], monitor, wins::minimize);
             }
-            Some(_) => {
+            Some(i) => {
                 self.close(false);
                 self.poke(id, Poke::Hop(STEP));
-                // The one at the very back comes next, so clicking again goes through all of them.
-                wins::activate(*w.last().unwrap());
+                wins::activate(after(&w, w[i]));
             }
             None => {
                 self.close(false);

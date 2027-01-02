@@ -229,6 +229,8 @@ pub struct Bar {
     pub merged_dock: bool,
     pub hide: Hide,
     pub backing: Backing,
+    /// The edge lights up where the pointer touches it to bring the bar back.
+    pub edge_glow: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     pub work_area_gap: u8,
@@ -435,6 +437,7 @@ impl Default for Bar {
             merged_dock: false,
             hide: Hide::Never,
             backing: Backing::Off,
+            edge_glow: true,
             reserve_space: true,
             work_area_gap: 8,
             edge_gap: 8,

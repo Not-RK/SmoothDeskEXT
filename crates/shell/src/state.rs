@@ -279,6 +279,8 @@ pub enum Act {
     /// Copy it and put it where the user was writing.
     Paste(u64),
     StashCopy(u64),
+    /// Its address as a code for the camera of a phone, or not any more.
+    StashQr(u64),
     StashPin(u64),
     StashDelete(u64),
     StashClear,
@@ -662,6 +664,8 @@ pub struct State {
     pub results: Vec<Hit>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
+    /// Which of them is shown as a code for a phone.
+    pub qr: Option<u64>,
     pub sort: Sort,
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
@@ -845,6 +849,7 @@ impl State {
             field: None,
             results: vec![],
             clips: vec![],
+            qr: None,
             sort: Sort::All,
             selected: 0,
             screen_day: 0,
