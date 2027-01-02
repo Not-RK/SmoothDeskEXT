@@ -1741,7 +1741,7 @@ impl App {
         } else {
             keys::stop();
         }
-        let gestures = on && g.touchpad_gestures.unwrap_or(self.st.permanent.active);
+        let gestures = on && g.effective_touchpad_mode(self.st.permanent.active) != smooth_core::config::TouchpadMode::Off;
         os::touchpad::ENABLED.store(gestures, Relaxed);
         if gestures {
             os::touchpad::start(self.link.post(Msg::Gesture));
@@ -2690,7 +2690,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key, g.touchpad_gestures), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget || c.bar.order.contains(&Island::Music))
+            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key, g.touchpad_gestures, g.touchpad_mode), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget || c.bar.order.contains(&Island::Music))
         };
         if g(&was) != g(&now) {
             self.take_over();
