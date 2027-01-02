@@ -1,5 +1,18 @@
 # Changes
 
+## 1.6.0
+
+### New
+
+- **4-Mode Touchpad Gestures (`Settings -> Shortcuts`):** Choose between **Default** (built-in 10 gestures), **Windows** (reads `HKCU\Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad` and mirrors native 3/4-finger actions including **3-finger tap = Middle click** via `SendInput`), **Custom** (per-gesture action mapping), or **Off**, plus an **Invert swipe direction** toggle.
+- **Performance Mode (`Settings -> General`):** `Auto` | `On` | `Off` mode with low-end hardware auto-detection (CPU cores ≤ 2, RAM < 4 GB, or Microsoft Basic Render Driver). Disables live blur, heavy shadows, spring delays, Genie, and edge glow while **keeping the Music Visualizer ON**.
+- **Keep Glass When Windows Transparency Is Off (`Settings -> Appearance`):** `look.force_glass` keeps frosted wallpaper glass blur active in the shell and companion apps even if Windows Transparency effects are turned off.
+
+### Better
+
+- **Wallhaven Disk Cache + Zero Idle RAM:** Wallhaven thumbnails are cached on disk under `%LOCALAPPDATA%\SmoothDeskEXT\cache\wallhaven\` (auto-pruned after 24 hours) for instant reopen and evicted from RAM when the panel closes.
+- **Adaptive Blur Radius Cap:** Caps D2D blur radius at `15.0 * scale` (max `22px`) for smoother high-DPI GPU performance.
+
 ## 1.5.0
 
 ### New
