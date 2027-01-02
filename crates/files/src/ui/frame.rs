@@ -10,7 +10,14 @@ pub fn dark_title(h: HWND) {
         let set = |attr: u32, v: i32| { DwmSetWindowAttribute(h, attr, &v as *const _ as _, 4); };
         set(20, !winrust_common::style::style().light() as i32); // immersive dark mode, except on the light style
         set(33, if winrust_common::style::style().square() { 1 } else { 2 }); // round corners, square in the terminal and tiling styles
-        set(35, pal().bg as i32); // caption
+        let glass = winrust_common::style::style() == winrust_common::style::Style::Mac;
+        if glass {
+            set(38, 2); // DWMSBT_MAINWINDOW (Windows 11 Mica glass backdrop)
+            set(35, -1); // DWMWA_COLOR_DEFAULT: let Mica show through the title bar
+        } else {
+            set(38, 1); // DWMSBT_NONE
+            set(35, pal().bg as i32); // caption
+        }
         set(36, pal().text as i32); // caption text
         set(34, pal().line as i32); // border
         if winrust_common::caption::height(h) > 0 { winrust_common::caption::dress(h, pal().bg, pal().text); }
