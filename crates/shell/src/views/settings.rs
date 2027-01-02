@@ -363,6 +363,15 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Basics"));
             let label = smooth_core::i18n::find(&cfg.general.language).map_or(tr("Auto"), |l| l.name());
             l.select(tr("Language"), "", label, Menu::Language);
+            l.pick(
+                "Performance mode",
+                if st.low_end {
+                    "Low-end hardware detected: disables blur & heavy animations while keeping Music Visualizer ON"
+                } else {
+                    "Disables blur & heavy animations on low-end PCs while keeping Music Visualizer ON"
+                },
+                picks!(cfg.general.performance_mode, general.performance_mode; "Auto" => PerformanceMode::Auto, "On" => PerformanceMode::On, "Off" => PerformanceMode::Off),
+            );
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));

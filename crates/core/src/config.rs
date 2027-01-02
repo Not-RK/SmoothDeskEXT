@@ -146,6 +146,19 @@ pub struct Config {
     pub feeds: Feeds,
 }
 
+/// Low-end device optimization mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PerformanceMode {
+    /// Automatically turns on when low-end hardware is detected (cores <= 2, RAM < 4 GB, or Basic Render Driver).
+    #[default]
+    Auto,
+    /// Always enabled: solid surfaces, instant transitions, light shadows, relaxed polling (keeps Music Visualizer ON).
+    On,
+    /// Always disabled.
+    Off,
+}
+
 /// How 3- and 4-finger precision touchpad gestures behave.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -245,6 +258,14 @@ impl Default for TouchpadCustom {
 }
 
 impl General {
+    /// Resolves whether Performance Mode is active for the current hardware.
+    pub fn is_performance(&self, low_end: bool) -> bool {
+        match self.performance_mode {
+            PerformanceMode::Auto => low_end,
+            PerformanceMode::On => true,
+            PerformanceMode::Off => false,
+        }
+    }
     /// Resolves the active touchpad gesture mode, honoring legacy `touchpad_gestures` when `touchpad_mode` is `Auto`.
     pub fn effective_touchpad_mode(&self, permanent_active: bool) -> TouchpadMode {
         match self.touchpad_mode {
@@ -279,6 +300,8 @@ pub struct General {
     pub touchpad_custom: TouchpadCustom,
     /// Invert 3/4-finger swipe directions (Left/Right and Up/Down).
     pub touchpad_invert: bool,
+    /// Performance mode (`Auto`, `On`, or `Off`) for low-end devices.
+    pub performance_mode: PerformanceMode,
     /// Folders and Win+E open the file manager in here.
     #[serde(alias = "own_apps")]
     pub own_files: bool,
@@ -499,6 +522,7 @@ impl Default for General {
             touchpad_mode: TouchpadMode::Auto,
             touchpad_custom: TouchpadCustom::default(),
             touchpad_invert: false,
+            performance_mode: PerformanceMode::Auto,
             own_files: true,
             smooth_snip: None,
             own_tasks: true,

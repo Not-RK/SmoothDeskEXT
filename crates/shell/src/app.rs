@@ -596,7 +596,7 @@ impl App {
                     250
                 } else if widget.is_some() {
                     1000
-                } else if util::idle_seconds() > 45 {
+                } else if self.st.perf() || util::idle_seconds() > 45 {
                     4000
                 } else {
                     2000
@@ -635,7 +635,7 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        let dance = self.visible && !self.game && playing && (!self.motion.reduced || self.st.perf()) && self.screens.iter().any(|s| s.has_wave());
         let player = if dance {
             if self.st.yt_playing {
                 Some("mpv".to_string())
@@ -901,7 +901,9 @@ impl App {
                     let active = self.st.shot.and_then(|s| self.st.stash.get(s.id)?.face());
                     self.st.icons.borrow_mut().retain(|key, _| {
                         key.strip_prefix("preview:").is_none_or(|path| Some(path) == active)
+                            && !key.starts_with("wallurl:")
                     });
+                    crate::icons::prune_wallhaven_cache();
                     for b in self.st.icons.borrow().values().flatten().chain(self.walls.values()).chain(&self.st.wallpaper) {
                         b.pack();
                     }
@@ -1567,7 +1569,7 @@ impl App {
                 MotionSpeed::Normal => Speed::Normal,
                 MotionSpeed::Snappy => Speed::Snappy,
             },
-            reduced: !sys.animations,
+            reduced: !sys.animations || self.st.perf(),
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
         smooth_compose::painter::set_corners(cfg.look.corners / 100.0);
@@ -1578,7 +1580,7 @@ impl App {
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
-        (!self.st.look.transparency && !self.st.cfg.look.force_glass) || self.st.cfg.look.glass == Glass::Solid
+        self.st.perf() || (!self.st.look.transparency && !self.st.cfg.look.force_glass) || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper
@@ -2691,7 +2693,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key, g.touchpad_gestures, g.touchpad_mode), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget || c.bar.order.contains(&Island::Music))
+            ((g.own_files, g.own_tasks, g.own_desktop, g.smooth_snip, g.settings_key, g.touchpad_gestures, g.touchpad_mode, g.performance_mode), g.find_key, g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.yt_music_widget || c.bar.order.contains(&Island::Music))
         };
         if g(&was) != g(&now) {
             self.take_over();
