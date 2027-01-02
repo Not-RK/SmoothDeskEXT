@@ -287,6 +287,84 @@ pub fn switch_desktop(next: bool) {
         SendInput(&seq, size_of::<INPUT>() as i32);
     }
 }
+
+/// Injects a hardware-level middle mouse click (`WM_MBUTTONDOWN` + `WM_MBUTTONUP`) at the current cursor position.
+pub fn middle_click() {
+    let mouse = |flags: MOUSE_EVENT_FLAGS| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flags, ..Default::default() } },
+    };
+    let seq = [mouse(MOUSEEVENTF_MIDDLEDOWN), mouse(MOUSEEVENTF_MIDDLEUP)];
+    unsafe {
+        SendInput(&seq, size_of::<INPUT>() as i32);
+    }
+}
+
+/// Injects a single virtual key press and release (used for media Play/Pause and Volume keys).
+pub fn tap_key(vk: u16) {
+    let k = VIRTUAL_KEY(vk);
+    let down = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, ..Default::default() } } };
+    let up = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, dwFlags: KEYEVENTF_KEYUP, ..Default::default() } } };
+    unsafe {
+        SendInput(&[down, up], size_of::<INPUT>() as i32);
+    }
+}
+
+/// Maps a 3/4-finger gesture using Windows 11's `PrecisionTouchPad` registry settings.
+pub fn windows_touchpad_action(g: smooth_core::gesture::Gesture) -> smooth_core::config::GestureAct {
+    use smooth_core::config::GestureAct;
+    use smooth_core::gesture::{Dir, Gesture};
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad";
+    let tap = |name: &str, default: u32| match reg_u32(HKEY_CURRENT_USER, KEY, name).unwrap_or(default) {
+        1 => GestureAct::Search,
+        2 => GestureAct::Notifications,
+        3 => GestureAct::PlayPause,
+        4 => GestureAct::MiddleClick,
+        _ => GestureAct::None,
+    };
+    let slide = |name: &str, default: u32, dir: Dir| match reg_u32(HKEY_CURRENT_USER, KEY, name).unwrap_or(default) {
+        1 => match dir {
+            Dir::Up => GestureAct::Switcher,
+            Dir::Down => GestureAct::ShowDesktop,
+            Dir::Left | Dir::Right => GestureAct::SwitchWindow,
+        },
+        2 => match dir {
+            Dir::Left | Dir::Right => GestureAct::Desktops,
+            _ => GestureAct::None,
+        },
+        3 => match dir {
+            Dir::Up | Dir::Down => GestureAct::Volume,
+            _ => GestureAct::None,
+        },
+        _ => GestureAct::None,
+    };
+    match g {
+        Gesture::Tap(3) => tap("ThreeFingerTapEnabled", 1),
+        Gesture::Tap(4) => tap("FourFingerTapEnabled", 2),
+        Gesture::Swipe(3, dir) => slide("ThreeFingerSlideEnabled", 1, dir),
+        Gesture::Swipe(4, dir) => slide("FourFingerSlideEnabled", 2, dir),
+        _ => GestureAct::None,
+    }
+}
+
+/// Detects low-end hardware (<= 2 logical cores, < 4 GB RAM, or Microsoft Basic Render Driver).
+pub fn is_low_end_device() -> bool {
+    use windows::Win32::Graphics::Dxgi::*;
+    use windows::Win32::System::SystemInformation::*;
+    let low_cpu = std::thread::available_parallelism().is_ok_and(|n| n.get() <= 2);
+    let mut mem = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    let low_ram = unsafe { GlobalMemoryStatusEx(&mut mem) }.is_ok() && mem.ullTotalPhys < 4 * 1024 * 1024 * 1024;
+    let basic_gpu = unsafe {
+        CreateDXGIFactory1::<IDXGIFactory1>()
+            .and_then(|f| f.EnumAdapters1(0))
+            .and_then(|a| a.GetDesc1())
+            .is_ok_and(|d| {
+                (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0
+                    || text(&d.Description).to_ascii_lowercase().contains("basic render")
+            })
+    };
+    low_cpu || low_ram || basic_gpu
+}
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }

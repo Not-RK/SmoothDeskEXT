@@ -681,6 +681,7 @@ pub struct State {
     /// This is the copy that `--install` made.
     pub installed: bool,
     pub permanent: Permanent,
+    pub low_end: bool,
     pub own_zip: bool,
     /// Cleaning up (`None`), or the memory that gave.
     pub freed: Option<Option<u64>>,
@@ -710,6 +711,9 @@ impl Permanent {
 }
 
 impl State {
+    pub fn perf(&self) -> bool {
+        self.cfg.general.is_performance(self.low_end)
+    }
     /// The settings as they count: without Explorer there is nobody else for its work.
     pub fn general(&self) -> smooth_core::config::General {
         let g = self.cfg.general.clone();
@@ -862,6 +866,7 @@ impl State {
             autostart: false,
             installed: false,
             permanent: Permanent::default(),
+            low_end: smooth_platform::util::is_low_end_device(),
             own_zip: true,
             freed: None,
             update: Default::default(),

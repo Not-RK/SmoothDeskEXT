@@ -92,7 +92,26 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
         return image::load(p, 280).ok();
     }
     if let Some(url) = key.strip_prefix("wallurl:") {
+        let dir = smooth_platform::util::data_dir().join("cache").join("wallhaven");
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in url.as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let path = dir.join(format!("{h:016x}.img"));
+        if let Ok(meta) = std::fs::metadata(&path) {
+            let fresh = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs() < 86_400);
+            if fresh {
+                if let Ok(bytes) = std::fs::read(&path) {
+                    if let Ok(pic) = image::decode(&bytes, 280) {
+                        return Some(pic);
+                    }
+                }
+            }
+        }
         let bytes = smooth_platform::web::fetch(url, 2 << 20, |_| {}).ok()?;
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(&path, &bytes);
         return image::decode(&bytes, 280).ok();
     }
     if let Some(url) = key.strip_prefix("yt:") {
@@ -116,6 +135,21 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     // Without an icon in the program Windows would only give a blank one.
     let own = window.filter(|_| ext == "exe" && !apps::has_icon(key)).and_then(wins::icon);
     own.or_else(|| app(key))
+}
+
+/// Removes cached Wallhaven thumbnails older than 24 hours.
+pub fn prune_wallhaven_cache() {
+    let dir = smooth_platform::util::data_dir().join("cache").join("wallhaven");
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let expired = entry.metadata().ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|e| e.as_secs() >= 86_400);
+        if expired {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 fn app(key: &str) -> Option<Pixels> {
     let size = SIZE.load(Relaxed);

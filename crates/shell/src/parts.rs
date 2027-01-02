@@ -134,15 +134,16 @@ fn look() -> home::Look {
     let of_bar = || std::fs::read_to_string(util::data_dir().join(ACCENT)).ok().and_then(|t| Color::parse(t.trim()));
     let accent = of_bar().or_else(|| Color::parse(&cfg.look.accent)).or_else(of_windows).unwrap_or(smooth_core::color::rgb(0x7aa2f7));
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let perf = cfg.general.is_performance(util::is_low_end_device());
     home::Look {
         light,
         accent: byte(accent.r) | byte(accent.g) << 8 | byte(accent.b) << 16,
-        clear: sys.transparency && cfg.look.glass != smooth_core::config::Glass::Solid,
-        glass: sys.transparency && cfg.look.glass != smooth_core::config::Glass::Solid,
+        clear: !perf && (sys.transparency || cfg.look.force_glass) && cfg.look.glass != smooth_core::config::Glass::Solid,
+        glass: !perf && (sys.transparency || cfg.look.force_glass) && cfg.look.glass != smooth_core::config::Glass::Solid,
         tint: cfg.look.tint,
         square: square(&cfg.look),
         typing_filters: true,
-        flies: cfg.look.genie,
+        flies: !perf && cfg.look.genie,
         lang: Lang::parse(smooth_core::i18n::resolve(&cfg.general.language, sys.language)),
     }
 }

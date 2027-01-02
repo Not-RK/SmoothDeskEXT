@@ -910,7 +910,7 @@ impl App {
     }
     /// A click on an app: start it, bring it forward, put it away, or go to its next window.
     pub(crate) fn genie_window(&self, h: isize, monitor: isize, action: fn(isize)) {
-        if self.st.cfg.look.genie && self.st.look.animations && wins::foreground() == h {
+        if !self.st.perf() && self.st.cfg.look.genie && self.st.look.animations && wins::foreground() == h {
             if let Some(screen) = self.screen(monitor) {
                 if let Some(rect) = screen.island(Island::Apps).or_else(|| screen.island(Island::Pill)) {
                     let x = screen.m.x + (rect.cx() * screen.scale).round() as i32;

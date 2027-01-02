@@ -146,6 +146,139 @@ pub struct Config {
     pub feeds: Feeds,
 }
 
+/// Low-end device optimization mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PerformanceMode {
+    /// Automatically turns on when low-end hardware is detected (cores <= 2, RAM < 4 GB, or Basic Render Driver).
+    #[default]
+    Auto,
+    /// Always enabled: solid surfaces, instant transitions, light shadows, relaxed polling (keeps Music Visualizer ON).
+    On,
+    /// Always disabled.
+    Off,
+}
+
+/// How 3- and 4-finger precision touchpad gestures behave.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TouchpadMode {
+    /// Legacy default: Smooth gestures in Permanent mode, Off otherwise (respects `touchpad_gestures`).
+    #[default]
+    Auto,
+    /// Built-in 10 SmoothDeskEXT gestures.
+    Smooth,
+    /// Read and mirror Windows 11 `PrecisionTouchPad` registry settings.
+    Windows,
+    /// User-defined mapping in `touchpad_custom`.
+    Custom,
+    /// Disabled.
+    Off,
+}
+
+/// Action assigned to a multi-finger touchpad gesture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GestureAct {
+    #[default]
+    None,
+    MiddleClick,
+    Search,
+    Switcher,
+    ShowDesktop,
+    SwitchWindow,
+    Desktops,
+    Start,
+    QuickSettings,
+    Notifications,
+    PlayPause,
+    Volume,
+}
+
+impl GestureAct {
+    pub const ALL: [Self; 12] = [
+        Self::None,
+        Self::MiddleClick,
+        Self::Search,
+        Self::Switcher,
+        Self::ShowDesktop,
+        Self::SwitchWindow,
+        Self::Desktops,
+        Self::Start,
+        Self::QuickSettings,
+        Self::Notifications,
+        Self::PlayPause,
+        Self::Volume,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "Off",
+            Self::MiddleClick => "Middle click",
+            Self::Search => "Search",
+            Self::Switcher => "Window switcher",
+            Self::ShowDesktop => "Show desktop",
+            Self::SwitchWindow => "Switch windows",
+            Self::Desktops => "Switch desktops",
+            Self::Start => "Start menu",
+            Self::QuickSettings => "Quick settings",
+            Self::Notifications => "Notifications",
+            Self::PlayPause => "Play / Pause",
+            Self::Volume => "Volume",
+        }
+    }
+}
+
+/// Custom per-gesture mapping for 3- and 4-finger precision touchpad gestures.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TouchpadCustom {
+    pub tap_3: GestureAct,
+    pub swipe_3_up: GestureAct,
+    pub swipe_3_down: GestureAct,
+    pub swipe_3_lr: GestureAct,
+    pub tap_4: GestureAct,
+    pub swipe_4_up: GestureAct,
+    pub swipe_4_down: GestureAct,
+    pub swipe_4_lr: GestureAct,
+}
+
+impl Default for TouchpadCustom {
+    fn default() -> Self {
+        Self {
+            tap_3: GestureAct::MiddleClick,
+            swipe_3_up: GestureAct::Switcher,
+            swipe_3_down: GestureAct::ShowDesktop,
+            swipe_3_lr: GestureAct::SwitchWindow,
+            tap_4: GestureAct::Notifications,
+            swipe_4_up: GestureAct::Start,
+            swipe_4_down: GestureAct::QuickSettings,
+            swipe_4_lr: GestureAct::Desktops,
+        }
+    }
+}
+
+impl General {
+    /// Resolves whether Performance Mode is active for the current hardware.
+    pub fn is_performance(&self, low_end: bool) -> bool {
+        match self.performance_mode {
+            PerformanceMode::Auto => low_end,
+            PerformanceMode::On => true,
+            PerformanceMode::Off => false,
+        }
+    }
+    /// Resolves the active touchpad gesture mode, honoring legacy `touchpad_gestures` when `touchpad_mode` is `Auto`.
+    pub fn effective_touchpad_mode(&self, permanent_active: bool) -> TouchpadMode {
+        match self.touchpad_mode {
+            TouchpadMode::Auto => match self.touchpad_gestures {
+                Some(true) => TouchpadMode::Smooth,
+                Some(false) => TouchpadMode::Off,
+                None => if permanent_active { TouchpadMode::Smooth } else { TouchpadMode::Off },
+            },
+            mode => mode,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
@@ -161,6 +294,14 @@ pub struct General {
     pub clips_key: bool,
     /// Three and four fingers on a precision touchpad. Not chosen: only where Windows has no gestures of its own, in Permanent mode.
     pub touchpad_gestures: Option<bool>,
+    /// How 3/4-finger touchpad gestures behave: `Auto` (legacy), `Smooth`, `Windows`, `Custom`, or `Off`.
+    pub touchpad_mode: TouchpadMode,
+    /// Per-gesture action mapping used when `touchpad_mode == TouchpadMode::Custom`.
+    pub touchpad_custom: TouchpadCustom,
+    /// Invert 3/4-finger swipe directions (Left/Right and Up/Down).
+    pub touchpad_invert: bool,
+    /// Performance mode (`Auto`, `On`, or `Off`) for low-end devices.
+    pub performance_mode: PerformanceMode,
     /// Folders and Win+E open the file manager in here.
     #[serde(alias = "own_apps")]
     pub own_files: bool,
@@ -187,6 +328,8 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    /// Keep frosted glass blur active even when Windows Transparency effects are disabled.
+    pub force_glass: bool,
     /// How round the corners of islands, buttons, panels, menus and windows are, in per cent. At 0 they are square.
     pub corners: f32,
     /// 0.3 (clear) – 0.95 (nearly solid).
@@ -376,6 +519,10 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             touchpad_gestures: None,
+            touchpad_mode: TouchpadMode::Auto,
+            touchpad_custom: TouchpadCustom::default(),
+            touchpad_invert: false,
+            performance_mode: PerformanceMode::Auto,
             own_files: true,
             smooth_snip: None,
             own_tasks: true,
@@ -397,6 +544,7 @@ impl Default for Look {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            force_glass: false,
             corners: 100.0,
             tint: 0.62,
             accent: String::new(),

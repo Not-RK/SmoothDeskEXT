@@ -363,6 +363,15 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Basics"));
             let label = smooth_core::i18n::find(&cfg.general.language).map_or(tr("Auto"), |l| l.name());
             l.select(tr("Language"), "", label, Menu::Language);
+            l.pick(
+                "Performance mode",
+                if st.low_end {
+                    "Low-end hardware detected: disables blur & heavy animations while keeping Music Visualizer ON"
+                } else {
+                    "Disables blur & heavy animations on low-end PCs while keeping Music Visualizer ON"
+                },
+                picks!(cfg.general.performance_mode, general.performance_mode; "Auto" => PerformanceMode::Auto, "On" => PerformanceMode::On, "Off" => PerformanceMode::Off),
+            );
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
@@ -421,6 +430,9 @@ fn rows(l: &mut List, p: Page) {
                 "",
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
+            if cfg.look.glass != Glass::Solid {
+                l.toggle("Keep glass when Windows transparency is off", "Uses frosted glass blur even when Windows Transparency effects are disabled", cfg.look.force_glass, |c| c.look.force_glass ^= true);
+            }
             l.pick(
                 "Files & Tasks style",
                 "Theme and blur for File Manager and Task Manager",
@@ -761,13 +773,40 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Taken over from Windows"));
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
-            let gestures = cfg.general.touchpad_gestures.unwrap_or(st.permanent.active);
-            l.toggle(
+            let mode = cfg.general.effective_touchpad_mode(st.permanent.active);
+            l.pick(
                 tr("Touchpad gestures"),
-                tr("3-finger & 4-finger swipes and taps for windows, desktop, search and panels"),
-                gestures,
-                if gestures { |c| c.general.touchpad_gestures = Some(false) } else { |c| c.general.touchpad_gestures = Some(true) },
+                match mode {
+                    TouchpadMode::Windows => "Mirrors Windows 11 PrecisionTouchPad settings (incl. 3-finger middle click)",
+                    TouchpadMode::Custom => "Custom actions for each 3-finger and 4-finger gesture",
+                    TouchpadMode::Off => "Disabled; Windows handles touchpad gestures if Explorer is running",
+                    _ => tr("3-finger & 4-finger swipes and taps for windows, desktop, search and panels"),
+                },
+                &[
+                    ("Default", matches!(mode, TouchpadMode::Smooth | TouchpadMode::Auto), Rc::new(|c: &mut Config| { c.general.touchpad_mode = TouchpadMode::Smooth; c.general.touchpad_gestures = Some(true); }) as Change),
+                    ("Windows", mode == TouchpadMode::Windows, Rc::new(|c: &mut Config| { c.general.touchpad_mode = TouchpadMode::Windows; c.general.touchpad_gestures = None; }) as Change),
+                    ("Custom", mode == TouchpadMode::Custom, Rc::new(|c: &mut Config| { c.general.touchpad_mode = TouchpadMode::Custom; c.general.touchpad_gestures = None; }) as Change),
+                    ("Off", mode == TouchpadMode::Off, Rc::new(|c: &mut Config| { c.general.touchpad_mode = TouchpadMode::Off; c.general.touchpad_gestures = Some(false); }) as Change),
+                ],
             );
+            if mode != TouchpadMode::Off {
+                l.toggle("Invert swipe direction", "Flip left/right and up/down touchpad swipes", cfg.general.touchpad_invert, |c| c.general.touchpad_invert ^= true);
+            }
+            if mode == TouchpadMode::Custom {
+                let next_act = |cur: GestureAct| -> GestureAct {
+                    let i = GestureAct::ALL.iter().position(|&a| a == cur).unwrap_or(0);
+                    GestureAct::ALL[(i + 1) % GestureAct::ALL.len()]
+                };
+                let c = &cfg.general.touchpad_custom;
+                l.button("3-finger tap", "Click to cycle action", c.tap_3.label(), Act::Set(Rc::new(move |cfg| cfg.general.touchpad_custom.tap_3 = next_act(cfg.general.touchpad_custom.tap_3))));
+                l.button("3-finger swipe up", "Click to cycle action", c.swipe_3_up.label(), Act::Set(Rc::new(move |cfg| cfg.general.touchpad_custom.swipe_3_up = next_act(cfg.general.touchpad_custom.swipe_3_up))));
+                l.button("3-finger swipe down", "Click to cycle action", c.swipe_3_down.label(), Act::Set(Rc::new(move |cfg| cfg.general.touchpad_custom.swipe_3_down = next_act(cfg.general.touchpad_custom.swipe_3_down))));
+                l.button("3-finger swipe left / right", "Click to cycle action", c.swipe_3_lr.label(), Act::Set(Rc::new(move |cfg| cfg.general.touchpad_custom.swipe_3_lr = next_act(cfg.general.touchpad_custom.swipe_3_lr))));
+                l.button("4-finger tap", "Click to cycle action", c.tap_4.label(), Act::Set(Rc::new(move |cfg| cfg.general.touchpad_custom.tap_4 = next_act(cfg.general.touchpad_custom.tap_4))));
+                l.button("4-finger swipe up", "Click to cycle action", c.swipe_4_up.label(), Act::Set(Rc::new(move |cfg| cfg.general.touchpad_custom.swipe_4_up = next_act(cfg.general.touchpad_custom.swipe_4_up))));
+                l.button("4-finger swipe down", "Click to cycle action", c.swipe_4_down.label(), Act::Set(Rc::new(move |cfg| cfg.general.touchpad_custom.swipe_4_down = next_act(cfg.general.touchpad_custom.swipe_4_down))));
+                l.button("4-finger swipe left / right", "Click to cycle action", c.swipe_4_lr.label(), Act::Set(Rc::new(move |cfg| cfg.general.touchpad_custom.swipe_4_lr = next_act(cfg.general.touchpad_custom.swipe_4_lr))));
+            }
             l.button(tr("Touchpad window switching"), tr("Advanced gestures: swipe Ctrl+Alt+Tab (Shift to reverse), tap Win+S"), tr("Open touchpad settings"), Act::Url("ms-settings:devices-touchpad".into()));
             l.toggle("Alt+Space", tr("Quick search in the middle of the screen, in any program"), cfg.general.find_key, |c| c.general.find_key ^= true);
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);

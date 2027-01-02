@@ -113,7 +113,7 @@ impl App {
             return;
         }
         let along = self.screens[n].along(self.last.0, self.last.1);
-        self.screens[n].touched(self.motion, along, self.st.cfg.bar.edge_glow);
+        self.screens[n].touched(self.motion, along, !self.st.perf() && self.st.cfg.bar.edge_glow);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
@@ -1350,9 +1350,64 @@ impl App {
     // Keys pressed anywhere, from the hook.
 
     pub fn gesture(&mut self, g: smooth_core::gesture::Gesture) {
+        use smooth_core::config::{GestureAct, TouchpadMode};
         use smooth_core::gesture::{Dir, Gesture};
-        match g {
-            Gesture::Swipe(3, Dir::Up) => {
+        let invert = |d: Dir| if self.st.cfg.general.touchpad_invert {
+            match d {
+                Dir::Left => Dir::Right,
+                Dir::Right => Dir::Left,
+                Dir::Up => Dir::Down,
+                Dir::Down => Dir::Up,
+            }
+        } else {
+            d
+        };
+        let g = match g {
+            Gesture::Swipe(f, d) => Gesture::Swipe(f, invert(d)),
+            tap => tap,
+        };
+        let mode = self.st.cfg.general.effective_touchpad_mode(self.st.permanent.active);
+        let dir = match g {
+            Gesture::Swipe(_, d) => Some(d),
+            Gesture::Tap(_) => None,
+        };
+        let act = match mode {
+            TouchpadMode::Off | TouchpadMode::Auto => return,
+            TouchpadMode::Smooth => match g {
+                Gesture::Swipe(3, Dir::Up) => GestureAct::Switcher,
+                Gesture::Swipe(3, Dir::Down) => GestureAct::ShowDesktop,
+                Gesture::Swipe(3, Dir::Left | Dir::Right) => GestureAct::SwitchWindow,
+                Gesture::Tap(3) => GestureAct::Search,
+                Gesture::Swipe(4, Dir::Up) => GestureAct::Start,
+                Gesture::Swipe(4, Dir::Down) => GestureAct::QuickSettings,
+                Gesture::Swipe(4, Dir::Left | Dir::Right) => GestureAct::Desktops,
+                Gesture::Tap(4) => GestureAct::Notifications,
+                _ => GestureAct::None,
+            },
+            TouchpadMode::Windows => util::windows_touchpad_action(g),
+            TouchpadMode::Custom => {
+                let c = &self.st.cfg.general.touchpad_custom;
+                match g {
+                    Gesture::Tap(3) => c.tap_3,
+                    Gesture::Swipe(3, Dir::Up) => c.swipe_3_up,
+                    Gesture::Swipe(3, Dir::Down) => c.swipe_3_down,
+                    Gesture::Swipe(3, Dir::Left | Dir::Right) => c.swipe_3_lr,
+                    Gesture::Tap(4) => c.tap_4,
+                    Gesture::Swipe(4, Dir::Up) => c.swipe_4_up,
+                    Gesture::Swipe(4, Dir::Down) => c.swipe_4_down,
+                    Gesture::Swipe(4, Dir::Left | Dir::Right) => c.swipe_4_lr,
+                    _ => GestureAct::None,
+                }
+            }
+        };
+        match act {
+            GestureAct::None => {}
+            GestureAct::MiddleClick => util::middle_click(),
+            GestureAct::Search => {
+                let target = if self.st.cfg.general.find_key { keys::Key::Find } else { keys::Key::Search };
+                self.key(target);
+            }
+            GestureAct::Switcher => {
                 if self.panel() == Some(&What::Switcher) {
                     self.end_switch(true);
                 } else {
@@ -1366,15 +1421,15 @@ impl App {
                     }
                 }
             }
-            Gesture::Swipe(3, Dir::Down) => {
+            GestureAct::ShowDesktop => {
                 if self.shown.panel.is_some() {
                     self.close(true);
                 } else {
                     self.show_desktop();
                 }
             }
-            Gesture::Swipe(3, Dir::Left | Dir::Right) => {
-                let back = matches!(g, Gesture::Swipe(3, Dir::Left));
+            GestureAct::SwitchWindow => {
+                let back = matches!(dir, Some(Dir::Left));
                 if self.panel() == Some(&What::Switcher) {
                     self.choose(if back { -1 } else { 1 });
                 } else {
@@ -1388,16 +1443,15 @@ impl App {
                     }
                 }
             }
-            Gesture::Tap(3) => {
-                let target = if self.st.cfg.general.find_key { keys::Key::Find } else { keys::Key::Search };
-                self.key(target);
-            }
-            Gesture::Swipe(4, Dir::Up) => self.key(keys::Key::Win),
-            Gesture::Swipe(4, Dir::Down) => self.key(keys::Key::Quick),
-            Gesture::Swipe(4, Dir::Left) => util::switch_desktop(true),
-            Gesture::Swipe(4, Dir::Right) => util::switch_desktop(false),
-            Gesture::Tap(4) => self.key(keys::Key::Notifications),
-            _ => {}
+            GestureAct::Desktops => util::switch_desktop(matches!(dir, Some(Dir::Left))),
+            GestureAct::Start => self.key(keys::Key::Win),
+            GestureAct::QuickSettings => self.key(keys::Key::Quick),
+            GestureAct::Notifications => self.key(keys::Key::Notifications),
+            GestureAct::PlayPause => util::tap_key(VK_MEDIA_PLAY_PAUSE.0),
+            GestureAct::Volume => match dir {
+                Some(Dir::Down) => util::tap_key(VK_VOLUME_DOWN.0),
+                _ => util::tap_key(VK_VOLUME_UP.0),
+            },
         }
     }
 

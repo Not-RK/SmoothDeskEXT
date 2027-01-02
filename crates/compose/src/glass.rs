@@ -76,7 +76,7 @@ impl GlassStyle {
         };
         // In the order of `Cast`.
         let shadows = [nine(26.0, 27.0, strength)?, nine(16.0, 18.0, strength * 0.9)?, nine(8.0, 11.0, strength * 0.7)?, nine(26.0, 26.0, strength * 0.5)?];
-        let blur = (20.0 * scale).round();
+        let blur = (15.0 * scale).round().min(22.0);
         if let Backdrop::Live = backdrop {
             // Ready before the first menu.
             gfx.effect(true, blur, h!("below"))?;
