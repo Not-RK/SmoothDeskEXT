@@ -1,5 +1,5 @@
 //! The window of a batch rename, made like "New file type…": two ways to name, a preview, Rename and Cancel.
-use super::layout::{Lay, ROW, in_view, lay};
+use super::layout::{Lay, ROW, height, in_view, lay};
 use super::plan::{Item, Plan, Problem, Rule, name_of, plan, split};
 use crate::*;
 use crate::wm::WM_KEYSTEP;
@@ -67,6 +67,7 @@ unsafe fn on_paint(hw: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let focus = GetFocus() == hw;
     with(|d| draw(dc, rc, d, focus));
+    ui::asked(hw, dc, rc);
     BitBlt(wdc, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);
     DeleteObject(bmp as _);
@@ -156,6 +157,11 @@ unsafe fn scroll(hw: HWND, by: isize) {
 unsafe fn set_mode(hw: HWND, replace: bool) {
     let Some((edits, was)) = with(|d| (d.edits, std::mem::replace(&mut d.replace, replace))) else { return };
     if was == replace { return; }
+    let (mut whole, mut inner): (RECT, RECT) = std::mem::zeroed();
+    GetWindowRect(hw, &mut whole);
+    GetClientRect(hw, &mut inner);
+    let tall = whole.bottom - whole.top - inner.bottom + height(with(|d| d.items.len()).unwrap_or(0), replace);
+    SetWindowPos(hw, ptr::null_mut(), 0, 0, whole.right - whole.left, tall, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     ShowWindow(edits[1], if replace { SW_SHOW } else { SW_HIDE });
     refresh(hw);
 }
@@ -253,7 +259,7 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
     let owner = if desk() { ptr::null_mut() } else { GetAncestor(h, GA_ROOT) };
     let (style, ex) = (WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, WS_EX_DLGMODALFRAME);
-    let mut r = RECT { left: 0, top: 0, right: ui::sc(520), bottom: ui::sc(430) };
+    let mut r = RECT { left: 0, top: 0, right: ui::sc(520), bottom: height(items.len(), false) };
     AdjustWindowRectEx(&mut r, style, 0, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = appchooser::centred(owner, ww, wh);
@@ -272,7 +278,7 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     SetWindowTextW(edits[0], w(&stem).as_ptr()); // EN_CHANGE makes the first preview
     SendMessageW(edits[0], EM_SETSEL, 0, -1);
     ShowWindow(edits[0], SW_SHOW);
-    ui::dark_title(win);
+    ui::asks(win, &edits);
     if !owner.is_null() { EnableWindow(owner, 0); }
     ShowWindow(win, SW_SHOW);
     SetForegroundWindow(win);

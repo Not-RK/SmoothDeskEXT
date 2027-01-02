@@ -95,12 +95,19 @@ pub fn run() {
         }
         std::thread::sleep(PAUSE);
     }
-    for w in all() {
-        let there = match &w {
+    let entries = all();
+    let mut launched_lines = Vec::new();
+    for w in &entries {
+        let there = match w {
             What::Line(l) => program(l).is_some_and(|p| running(&p)),
             What::File(_) => false,
         };
-        if !there && start(&w) {
+        if !there && start(w) {
+            if let What::Line(l) = w {
+                if program(l).is_some_and(|p| p.contains('\\') && std::path::Path::new(&p).is_file()) {
+                    launched_lines.push(l.clone());
+                }
+            }
             std::thread::sleep(PAUSE);
         }
     }
@@ -112,7 +119,7 @@ pub fn run() {
         match &t.aumid {
             Some(id) => {
                 if winrust_common::apps::activate_startup(id, &t.args).is_err() {
-                    retries.push((std::time::Instant::now() + Duration::from_secs(3), id.clone(), t.args));
+                    retries.push((std::time::Instant::now() + Duration::from_secs(6), id.clone(), t.args));
                 }
             }
             None => {
@@ -121,10 +128,25 @@ pub fn run() {
         }
         std::thread::sleep(PAUSE);
     }
-    // A slow Store host should not block unrelated startup entries.
-    for (deadline, id, args) in retries {
-        std::thread::sleep(deadline.saturating_duration_since(std::time::Instant::now()));
-        let _ = winrust_common::apps::activate_startup(&id, &args);
+    // OEM control centers and Store hosts can lose a boot-time race before ACPI/WMI services finish starting.
+    if !launched_lines.is_empty() || !retries.is_empty() {
+        std::thread::sleep(Duration::from_secs(6));
+        let now_procs = proc::list();
+        let still_running = |path: &str| {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            now_procs.iter().any(|(pid, exe)| exe.eq_ignore_ascii_case(name)
+                && proc::exe_path(*pid).is_some_and(|p| p.to_lowercase() == path))
+        };
+        for l in launched_lines {
+            if program(&l).is_some_and(|p| !still_running(&p)) {
+                let _ = start(&What::Line(l));
+                std::thread::sleep(PAUSE);
+            }
+        }
+        for (_, id, args) in retries {
+            let _ = winrust_common::apps::activate_startup(&id, &args);
+            std::thread::sleep(PAUSE);
+        }
     }
 }
 fn start(w: &What) -> bool {

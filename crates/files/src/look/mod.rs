@@ -12,7 +12,7 @@ mod document;
 mod player;
 mod psd;
 mod stage;
-pub use load::{Media, Pic, is_drawing, picture};
+pub use load::{Media, Pic, is_drawing};
 use load::{Later, Loaded};
 use player::Player;
 use smooth_shapes::geom::{Rect, rect};
@@ -39,37 +39,18 @@ pub struct Fade { from: f32, to: f32, since: Instant }
 impl Fade {
     pub fn new() -> Self { Self { from: 0.0, to: 0.0, since: Instant::now() } }
     pub fn go(&mut self, to: f32) { if self.to != to { *self = Self { from: self.at(), to, since: Instant::now() }; } }
-    pub fn at(&self) -> f32 {
-        if !winrust_common::motion::enabled() { return self.to; }
+    /// How much of its time has passed, from 0 to 1. Without the animations of Windows all of it has, at once.
+    fn passed(&self) -> f32 {
+        if !winrust_common::motion::enabled() { return 1.0; }
         let ms = if self.to > self.from { 170.0 } else { 110.0 };
-        let t = 1.0 - (1.0 - (self.since.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0)).powi(3);
-        self.from + (self.to - self.from) * t
+        (self.since.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0)
     }
-    pub fn done(&self) -> bool { self.at() == self.to }
-    pub fn gone(&self) -> bool { self.to == 0.0 && self.done() }
-    /// How large it is meanwhile.
-    pub fn size(&self) -> f32 { 0.92 + 0.08 * self.at() }
-}
-/// `r` smaller around its middle.
-pub fn shrunk(r: RECT, by: f32) -> RECT {
-    let (dx, dy) = (((r.right - r.left) as f32 * (1.0 - by) / 2.0) as i32, ((r.bottom - r.top) as f32 * (1.0 - by) / 2.0) as i32);
-    RECT { left: r.left + dx, top: r.top + dy, right: r.right - dx, bottom: r.bottom - dy }
-}
-/// Rounded by Windows, with its shadow and a thin line around it. `small`: for a small window.
-pub unsafe fn rounded(h: HWND, small: bool) {
-    let (round, line) = (if small { 3u32 } else { 2 }, ui::pal().line);
-    DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 34, &line as *const _ as _, 4);
-}
-pub unsafe fn draw(dc: HDC, bmp: HBITMAP, to: RECT) {
-    let mut bm: BITMAP = std::mem::zeroed();
-    GetObjectW(bmp as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
-    let src = CreateCompatibleDC(dc);
-    let old = SelectObject(src, bmp as _);
-    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-    AlphaBlend(dc, to.left, to.top, to.right - to.left, to.bottom - to.top, src, 0, 0, bm.bmWidth, bm.bmHeight, blend);
-    SelectObject(src, old);
-    DeleteDC(src);
+    pub fn at(&self) -> f32 {
+        let t = self.passed();
+        if t >= 1.0 { return self.to; }
+        self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(3))
+    }
+    pub fn done(&self) -> bool { self.from == self.to || self.passed() >= 1.0 }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -376,6 +357,18 @@ impl Look {
         // Once the card stands still: the arrows go past a file without a sound of it.
         if plays { SetTimer(self.win, CLOCK, 220, None); }
     }
+    /// Windows has nothing to play it with: the card says so, and is one without controls.
+    fn mute(&mut self) {
+        self.quiet();
+        if let Some(f) = self.file.as_mut() {
+            f.media = None;
+            f.lines.push(t!("Нет кодека в Windows", "Windows has no codec for it", pl: "Windows nie ma kodeka", de: "Windows fehlt der Codec", es: "Windows no tiene el códec", fr: "Codec absent de Windows", pt: "O Windows não tem o codec", tr: "Windows'ta kodek yok", uk: "У Windows немає кодека", ar: "لا يوجد برنامج ترميز في Windows", ja: "Windows にコーデックがありません", zh: "Windows 没有此解码器", tw: "Windows 沒有此解碼器").to_string());
+        }
+        // Where the controls were.
+        self.lay.text.h += LINE;
+        self.paint();
+        self.controls();
+    }
     /// The card as its file needs it, where that file is.
     unsafe fn place(&mut self, first: bool) {
         let Some(f) = self.file.as_mut() else { return };
@@ -538,7 +531,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             DESK => follow(),
             WAIT => with(&mut |l| { KillTimer(h, WAIT); if let Some(f) = l.next.take() { l.take(f); } }),
             CLOCK => with(&mut |l| {
-                if l.player.as_ref().is_some_and(|p| p.failed()) { KillTimer(h, CLOCK); l.quiet(); return l.controls(); }
+                if l.player.as_ref().is_some_and(|p| p.failed()) { return l.mute(); }
                 if l.player.is_none() { return l.start(); }
                 // the first picture is there: before that it would be black
                 if !l.video.is_null() && IsWindowVisible(l.video) == 0 && l.player.as_ref().is_some_and(|p| p.playing() && p.at() > 0.0) { ShowWindow(l.video, SW_SHOWNA); }
@@ -649,12 +642,19 @@ mod tests {
     #[test]
     fn a_fade_can_turn_round() {
         let mut f = Fade::new();
-        assert!(f.gone());
+        assert!(f.done());
         f.go(1.0);
         assert!(f.at() < 0.9);
         f.since -= Duration::from_millis(200);
-        assert!(f.done() && f.at() == 1.0 && f.size() == 1.0);
+        assert!(f.done() && f.at() == 1.0);
         f.go(0.0);
-        assert!(f.at() > 0.1 && !f.gone());
+        assert!(f.at() > 0.1 && !f.done());
+        // Turned round half way it ends exactly where it should all the same.
+        for at in [0.1f32, 0.3, 0.7, 0.9] {
+            for to in [0.0, 1.0] {
+                let f = Fade { from: at, to, since: Instant::now() - Duration::from_millis(200) };
+                assert!(f.done() && f.at() == to);
+            }
+        }
     }
 }

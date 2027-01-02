@@ -21,12 +21,12 @@ use crate::wm::WM_PREVIEW;
 
 const W_DIP: i32 = 300; // default pane width
 const MIN_W_DIP: i32 = 220; // narrowest the pane gets before the window is too narrow to show it
-const MAX_W_DIP: i32 = 480; // widest a drag can make it (same as the navigation pane)
+const MAX_W_DIP: i32 = 960; // widest a drag can make it: a picture grows with it
 const LIST_MIN_DIP: i32 = 220; // the file list keeps at least this much width
 const GRIP_DIP: i32 = 6; // left-edge drag zone in DIP
 const BTN_W_DIP: i32 = 120; // the Properties button keeps this width whatever the pane width is
 const ICON_DIP: i32 = 48; // square of a type icon
-const PIC_H_DIP: i32 = 168; // tallest the picture preview area gets (its width follows the pane)
+const PIC_H_DIP: i32 = 168; // the picture preview area may always be this tall, and in a tall window more than half of the pane
 const PIC_STEP_DIP: i32 = 32; // the preview width snaps to this so dragging the pane does not re-decode every pixel
 const NAME_LINE_DIP: i32 = 20; // one wrapped line of the file name
 const VALUE_LINE_DIP: i32 = 18; // one wrapped line of a field value
@@ -254,7 +254,7 @@ pub(super) unsafe fn toggle(h: HWND) {
     }
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
-    ui::layout_children(cr.right, cr.bottom);
+    cover::around(h, on, || ui::layout_children(cr.right, cr.bottom));
     let chrome = ST.with_borrow(|st| st.tab);
     if !chrome.is_null() { InvalidateRect(chrome, ptr::null(), 0); } // the toolbar button lights up / goes dark
     refresh();
@@ -267,8 +267,10 @@ pub(super) fn refresh() {
 }
 
 
+mod cover;
 mod layout;
 mod paint;
 mod snapshot;
 mod window;
+pub(super) use cover::{covered, uncover};
 pub(super) use window::proc;

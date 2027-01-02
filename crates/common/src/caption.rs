@@ -185,6 +185,10 @@ unsafe fn paint(h: HWND) {
             DrawTextW(mem, text.as_ptr(), n, &mut r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             SelectObject(mem, before);
             DeleteObject(f as HGDIOBJ);
+            if crate::frost::on(h) {
+                GdiFlush();
+                crate::frost::alpha(std::slice::from_raw_parts_mut(bits as *mut u32, (w * tall) as usize), &[l.bg], crate::frost::kept(h));
+            }
             BitBlt(dc, 0, 0, w, tall, mem, 0, 0, SRCCOPY);
             SelectObject(mem, old);
             DeleteObject(bmp as HGDIOBJ);
@@ -197,6 +201,8 @@ unsafe fn paint(h: HWND) {
 unsafe fn hit(h: HWND, l: LPARAM, given: LRESULT) -> LRESULT {
     unsafe {
         let mut p = POINT { x: (l & 0xFFFF) as i16 as i32, y: (l >> 16 & 0xFFFF) as i16 as i32 };
+        if let Some(at) = rim(h, p).filter(|at| !matches!(*at, HTTOP | HTTOPLEFT | HTTOPRIGHT)) { return at as LRESULT; }
+        let corner = rim(h, p).filter(|at| *at != HTTOP);
         ScreenToClient(h, &mut p);
         let mut cr: RECT = std::mem::zeroed();
         GetClientRect(h, &mut cr);
@@ -204,6 +210,7 @@ unsafe fn hit(h: HWND, l: LPARAM, given: LRESULT) -> LRESULT {
             return given; // what is below, and the edges
         }
         let on = buttons(h, cr.right).into_iter().find(|(_, r)| p.x >= r.left && p.x < r.right).map(|b| b.0);
+        if let Some(at) = corner.filter(|_| p.y < px(h, 4)) { return at as LRESULT; }
         // over the buttons only a narrow part of the top sizes the window
         if IsZoomed(h) == 0 && p.y < if on.is_some() { px(h, 3) } else { edge(h) } {
             return HTTOP as LRESULT;
@@ -213,6 +220,69 @@ unsafe fn hit(h: HWND, l: LPARAM, given: LRESULT) -> LRESULT {
             None if p.x < px(h, 28) => HTSYSMENU as LRESULT,
             None => HTCAPTION as LRESULT,
         }
+    }
+}
+/// Has this window no border of its own? Then its edges are inside of it.
+unsafe fn bare(h: HWND) -> bool { unsafe { IsZoomed(h) == 0 && crate::frost::on(h) && GetAncestor(h, GA_ROOT) == h } }
+/// The edge or corner of such a window at a point of the screen, for sizing it.
+unsafe fn rim(h: HWND, p: POINT) -> Option<u32> {
+    unsafe {
+        if !bare(h) || GetWindowLongW(h, GWL_STYLE) as u32 & WS_THICKFRAME == 0 { return None; }
+        let mut r: RECT = std::mem::zeroed();
+        GetWindowRect(h, &mut r);
+        rim_of(r, p, px(h, 5), px(h, 14))
+    }
+}
+fn rim_of(r: RECT, p: POINT, thick: i32, corner: i32) -> Option<u32> {
+    if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom { return None; }
+    let (l, t, rt, b) = (p.x - r.left, p.y - r.top, r.right - 1 - p.x, r.bottom - 1 - p.y);
+    if l.min(t).min(rt).min(b) >= thick { return None; }
+    let (left, right, top, bottom) = (l < corner, rt < corner, t < corner, b < corner);
+    Some(match () {
+        _ if top && left => HTTOPLEFT,
+        _ if top && right => HTTOPRIGHT,
+        _ if bottom && left => HTBOTTOMLEFT,
+        _ if bottom && right => HTBOTTOMRIGHT,
+        _ if l < thick => HTLEFT,
+        _ if rt < thick => HTRIGHT,
+        _ if t < thick => HTTOP,
+        _ => HTBOTTOM,
+    })
+}
+const RIM_ID: usize = 0x5345;
+/// What lies in such a window at its edges leaves them to it, also when it belongs to another process.
+pub fn give_edges(child: HWND) {
+    unsafe {
+        let mut data = 0usize;
+        if !child.is_null() && GetWindowSubclass(child, Some(rim_proc), RIM_ID, &mut data) == 0 { SetWindowSubclass(child, Some(rim_proc), RIM_ID, 0); }
+    }
+}
+unsafe extern "system" fn rim_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+    unsafe {
+        let sizes = |at: u32| (HTLEFT..=HTBOTTOMRIGHT).contains(&at);
+        match m {
+            WM_NCDESTROY => { RemoveWindowSubclass(h, Some(rim_proc), RIM_ID); }
+            WM_NCHITTEST => {
+                let p = POINT { x: l as i16 as i32, y: (l >> 16) as i16 as i32 };
+                if let Some(at) = rim(GetAncestor(h, GA_ROOT), p) { return at as LRESULT; }
+            }
+            WM_NCLBUTTONDOWN if sizes(w as u32) => {
+                PostMessageW(GetAncestor(h, GA_ROOT), m, w, l);
+                return 0;
+            }
+            WM_SETCURSOR if sizes((l & 0xFFFF) as u32) => {
+                let shape = match (l & 0xFFFF) as u32 {
+                    HTLEFT | HTRIGHT => IDC_SIZEWE,
+                    HTTOP | HTBOTTOM => IDC_SIZENS,
+                    HTTOPLEFT | HTBOTTOMRIGHT => IDC_SIZENWSE,
+                    _ => IDC_SIZENESW,
+                };
+                SetCursor(LoadCursorW(null_mut(), shape));
+                return 1;
+            }
+            _ => {}
+        }
+        DefSubclassProc(h, m, w, l)
     }
 }
 fn button(w: WPARAM) -> bool {
@@ -230,6 +300,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, 
             return DefSubclassProc(h, m, w, l);
         }
         match m {
+            // Glass reaches all edges: what Windows keeps for a border would be seen as a line.
+            WM_NCCALCSIZE if w != 0 && IsIconic(h) == 0 && bare(h) => 0,
             WM_NCCALCSIZE if w != 0 && IsIconic(h) == 0 => {
                 let r = &mut (*(l as *mut NCCALCSIZE_PARAMS)).rgrc[0];
                 let top = r.top;
@@ -257,12 +329,21 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, 
                 done
             }
             WM_NCACTIVATE => {
-                let done = DefSubclassProc(h, m, w, -1);
+                // Windows takes the glass away from a window that is not in front. Ours keeps it, as the bar does.
+                let done = DefSubclassProc(h, m, if crate::frost::on(h) { 1 } else { w }, -1);
                 change(h, |l| l.active = w != 0);
                 done
             }
             WM_SETTEXT | WM_SETICON => {
                 // it would paint its title bar over ours
+                if crate::frost::on(h) {
+                    // Said to be out of sight, as below, the layers in it would really be gone for a frame.
+                    LockWindowUpdate(h);
+                    let done = DefSubclassProc(h, m, w, l);
+                    LockWindowUpdate(null_mut());
+                    paint(h);
+                    return done;
+                }
                 let style = GetWindowLongW(h, GWL_STYLE);
                 let seen = style as u32 & WS_VISIBLE != 0;
                 if seen { SetWindowLongW(h, GWL_STYLE, (style as u32 & !WS_VISIBLE) as i32); }
@@ -308,5 +389,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, 
             }
             _ => DefSubclassProc(h, m, w, l),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_window_without_a_border_is_sized_at_its_edges() {
+        let r = RECT { left: 100, top: 50, right: 900, bottom: 650 };
+        let at = |x, y| rim_of(r, POINT { x, y }, 5, 14);
+        assert_eq!((at(102, 300), at(899, 300), at(500, 648), at(500, 52)), (Some(HTLEFT), Some(HTRIGHT), Some(HTBOTTOM), Some(HTTOP)));
+        assert_eq!((at(101, 640), at(890, 648), at(110, 51), at(898, 60)), (Some(HTBOTTOMLEFT), Some(HTBOTTOMRIGHT), Some(HTTOPLEFT), Some(HTTOPRIGHT)));
+        assert_eq!((at(500, 300), at(110, 60), at(99, 300)), (None, None, None));
     }
 }

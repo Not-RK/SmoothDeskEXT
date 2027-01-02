@@ -7,7 +7,7 @@ use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke};
 use crate::ui::Role;
 use crate::uia::Ask;
-use crate::views::{settings, topic};
+use crate::views::{settings, start, topic};
 use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
@@ -53,6 +53,8 @@ pub enum Grab {
     Sheet { grip: (f32, f32) },
     /// The settings sheet, resized by its right/bottom edge or corner.
     SheetResize { right: bool, bottom: bool, start: (f32, f32), orig: (f32, f32), pos: (f32, f32) },
+    /// The Start menu, resized by its right/bottom edge or corner.
+    StartResize { right: bool, bottom: bool, start: (f32, f32), orig: (f32, f32), size: (f32, f32) },
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -111,7 +113,7 @@ impl App {
             return;
         }
         let along = self.screens[n].along(self.last.0, self.last.1);
-        self.screens[n].touched(self.motion, along);
+        self.screens[n].touched(self.motion, along, self.st.cfg.bar.edge_glow);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
@@ -189,6 +191,16 @@ impl App {
                         self.grab = Grab::SheetResize { right, bottom, start: (px, py), orig: (r.w, r.h), pos: (r.x, r.y) };
                         self.resize_sheet(n, x, y);
                     }
+                    (Slot::Pop, Some(key)) if (key == start::RESIZE_R || key == start::RESIZE_B || key == start::RESIZE_BR) && far > SHEET_DRAG => {
+                        let (slot, place, px, py, key) = (*slot, *place, *px, *py, key.clone());
+                        let Some((r, true)) = self.screens[n].surface(Slot::Pop).map(|s| (s.rect, s.what == What::Start)) else { return };
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        let right = key == start::RESIZE_R || key == start::RESIZE_BR;
+                        let bottom = key == start::RESIZE_B || key == start::RESIZE_BR;
+                        self.grab = Grab::StartResize { right, bottom, start: (px, py), orig: (r.w, r.h), size: (r.w, r.h) };
+                        self.resize_start(n, x, y);
+                    }
                     (Slot::Bar(i), _) if far > ISLAND_DRAG && self.shown.panel.is_none() && !self.st.cfg.bar.locked => {
                         let i = *i;
                         let place = *place;
@@ -230,6 +242,7 @@ impl App {
             }
             Grab::Sheet { .. } => self.drag_sheet(n, x, y),
             Grab::SheetResize { .. } => self.resize_sheet(n, x, y),
+            Grab::StartResize { .. } => self.resize_start(n, x, y),
             Grab::Window => {}
         }
     }
@@ -612,6 +625,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet { .. } | Grab::SheetResize { .. } => self.shown.sheet_drag = false,
+            Grab::StartResize { size, .. } => self.set(|c| c.search.start_size = Some(size)),
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -641,6 +655,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet { .. } | Grab::SheetResize { .. } => self.shown.sheet_drag = false,
+            Grab::StartResize { size, .. } => self.set(|c| c.search.start_size = Some(size)),
             Grab::Window => {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
@@ -816,6 +831,19 @@ impl App {
         self.shown.sheet_at = Some((screen.m.id, pos.0, pos.1));
         self.shown.sheet_size = Some((w, h));
         self.shown.sheet_drag = true;
+        self.dirty |= topic::PLACE | topic::VIEW;
+    }
+    fn resize_start(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::StartResize { right, bottom, start, orig, .. } = self.grab else { return };
+        let screen = &self.screens[n];
+        let max_w = (screen.ctx.w - 24.0).min(start::MAX_W).max(start::MIN_W);
+        let max_h = (screen.ctx.h - 24.0).max(start::MIN_H);
+        let w = if right { (orig.0 + x - start.0).clamp(start::MIN_W, max_w) } else { orig.0 };
+        let h = if bottom { (orig.1 + y - start.1).clamp(start::MIN_H, max_h) } else { orig.1 };
+        if let Grab::StartResize { size, .. } = &mut self.grab {
+            *size = (w, h);
+        }
+        self.st.cfg.search.start_size = Some((w, h));
         self.dirty |= topic::PLACE | topic::VIEW;
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {

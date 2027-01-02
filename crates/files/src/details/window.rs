@@ -25,7 +25,15 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
     match m {
         WM_PAINT => { paint(h); 0 }
-        WM_ERASEBKGND => 1,
+        // On glass it is a layer of its own, and white where nothing was painted yet: a flash each time it opens or grows.
+        WM_ERASEBKGND => {
+            if winrust_common::frost::on(h) {
+                let mut r: RECT = std::mem::zeroed();
+                GetClientRect(h, &mut r);
+                ui::fill(wp as _, r, ui::listbg(), 0);
+            }
+            1
+        }
         WM_SIZE => { InvalidateRect(h, ptr::null(), 0); 0 }
         WM_TIMER if wp == TIMER_DRAG => {
             if let Some(dip) = PENDING.take() {

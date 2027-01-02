@@ -127,15 +127,15 @@ unsafe fn draw_badge(dc: HDC, r: RECT, kind: BadgeKind) {
     SelectObject(dc, old);
 }
 
-/// Ask the list for callbacks only on items it is already painting. In icon
+/// The pictures are painted by hand, see `list_draw`, and a badge may go on them. In icon
 /// view GETCOUNTPERPAGE can return the entire directory even for a tiny clip.
 pub(crate) unsafe fn prepaint() -> LRESULT {
-    let extra = if !desk() && on() && !viewmode::compact_icon() { CDRF_NOTIFYITEMDRAW } else { 0 };
+    let extra = if !desk() && !viewmode::compact_icon() { CDRF_NOTIFYITEMDRAW } else { 0 };
     (CDRF_NOTIFYPOSTPAINT | extra) as isize
 }
 
 pub(crate) unsafe fn draw_item(cd: &NMLVCUSTOMDRAW) -> LRESULT {
-    if cd.dwItemType != LVCDI_ITEM { return CDRF_DODEFAULT as isize; }
+    if cd.dwItemType != LVCDI_ITEM || !on() { return CDRF_DODEFAULT as isize; }
     let list = cd.nmcd.hdr.hwndFrom;
     let i = cd.nmcd.dwItemSpec;
     let kind = ST.with(|c| c.try_borrow().ok().and_then(|st| {

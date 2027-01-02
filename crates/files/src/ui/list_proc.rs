@@ -43,6 +43,19 @@ unsafe fn wheel_in_drag(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
 
 /// Column header, drawn by hand: bar colour, white / dim title, a sort arrow on the sorted column. The header reports its
 /// custom draw to its parent, the list, so the hook sits on the list.
+const FRAME_TIMER: usize = 0x5352;
+/// Gives the place of the scrollbar the colour of the list, and lets the bar be painted there at once.
+pub(crate) unsafe fn ground(h: HWND) {
+    let (mut whole, mut inner): (RECT, RECT) = std::mem::zeroed();
+    GetWindowRect(h, &mut whole);
+    GetClientRect(h, &mut inner);
+    let (w, tall) = (whole.right - whole.left, whole.bottom - whole.top);
+    if w <= inner.right || tall <= 0 { return; }
+    let dc = GetDCEx(h, ptr::null_mut(), DCX_WINDOW | DCX_CACHE);
+    fill_rect_solid(dc, &rc(inner.right, 0, w, tall), listbg());
+    ReleaseDC(h, dc);
+    RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_FRAME | RDW_INVALIDATE | RDW_ERASENOW);
+}
 pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
     if m == WM_PAINT && viewmode::compact_icon() { crate::listing::small_columns(h); } // a new size reset them some messages ago
     if matches!(m, LVM_SETITEMCOUNT | WM_NCHITTEST) && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == h || s.glist == h)) {
@@ -55,6 +68,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         if m == LVM_SETITEMCOUNT {
             crate::listing::small_columns(h); // a new row count resets them
             if SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize { fit_browser_columns(h); } // the new row count may have added or removed the scrollbar
+            if winrust_common::frost::on(h) { ground(h); SetTimer(h, FRAME_TIMER, 30, None); }
         } else if result == HTCLIENT as isize {
             // Margins do not belong to a row: they pass through to the window, which starts the margin drag or opens
             // the folder menu. The grouped icon view keeps the right margin only.
@@ -73,12 +87,37 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if m == WM_PAINT && list_draw::coming(h) { InvalidateRect(h, ptr::null(), 0); }
     if m == WM_PAINT && (slide::paint(h) || list_draw::fade_paint(h)) { return 0; }
     if m == WM_TIMER && wp == slide::TIMER { slide::tick(h); return 0; }
+    // As a layer on the glass the list keeps whatever was where its scrollbar comes, until that is painted: white at first.
+    if winrust_common::frost::on(h) {
+        if m == WM_WINDOWPOSCHANGED && (*(lp as *const WINDOWPOS)).flags & SWP_NOSIZE == 0 {
+            let result = DefSubclassProc(h, m, wp, lp);
+            ground(h);
+            return result;
+        }
+        if matches!(m, WM_SIZE | WM_SHOWWINDOW | WM_STYLECHANGED) { SetTimer(h, FRAME_TIMER, 30, None); }
+        if m == WM_TIMER && wp == FRAME_TIMER {
+            KillTimer(h, FRAME_TIMER);
+            RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_FRAME | RDW_INVALIDATE | RDW_NOERASE);
+            return 0;
+        }
+    }
     if m == WM_SIZE { slide::cancel(h); }
     if m == WM_DESTROY { list_draw::fade_over(); }
     // The list paints the row under the pointer by itself, where that row will be. What is under it is asked at the end.
     if matches!(m, WM_MOUSEMOVE | WM_MOUSEHOVER) && slide::moving(h) && !marquee_active(h) { return 0; }
     if m == WM_TIMER && wp == smooth_scroll::SMOOTH_TIMER { smooth_scroll::on_timer(h); return 0; }
     // keys that only go to another row: arrows, pages, both ends, and the first letters of a name
+    if m == WM_CHAR && wp > 32 && wp != 127 && !desk() && !searching() && GetFocus() == h && crate::finding::typing_filters()
+        && !crate::this_pc(&crate::cur_dir()) && !crate::in_zip()
+        && windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(17) >= 0 {
+        crate::search_focus();
+        let edit = ST.with_borrow(|st| st.edit);
+        if GetFocus() == edit {
+            crate::finding::begin_filter();
+            SendMessageW(edit, m, wp, lp);
+            return 0;
+        }
+    }
     let goes = m == WM_CHAR && wp > 32 || m == WM_KEYDOWN && (0x21..=0x28).contains(&wp);
     if matches!(m, WM_DESTROY | WM_VSCROLL | WM_LBUTTONDOWN) || m == WM_KEYDOWN && (0x08..=0x7B).contains(&wp) && !(0x10..=0x12).contains(&wp) && !(0x30..=0x5A).contains(&wp) && !goes { smooth_scroll::cancel(h); }
     if m == WM_MOUSEWHEEL && marquee_active(h) { smooth_scroll::cancel(h); return wheel_in_drag(h, wp, lp); }
@@ -201,14 +240,14 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         if nm.hdr.hwndFrom == hdr && nm.hdr.code == NM_CUSTOMDRAW {
             return match nm.dwDrawStage {
                 CDDS_PREPAINT => {
-                    fill_rect_solid(nm.hdc, &nm.rc, pal().bg); // the bar behind the columns too
+                    fill_rect_solid(nm.hdc, &nm.rc, headbg()); // the bar behind the columns too
                     (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
                 }
                 CDDS_POSTPAINT => { // the theme has painted its own colour right of the last column
                     let mut r: RECT = std::mem::zeroed();
                     GetClientRect(hdr, &mut r);
                     r.left = widths_now(h).iter().sum();
-                    fill_rect_solid(nm.hdc, &r, pal().bg);
+                    fill_rect_solid(nm.hdc, &r, headbg());
                     // and the strip above the first row
                     let whole = RECT { left: 0, top: r.bottom - under_header(), ..r };
                     fill_rect_solid(nm.hdc, &whole, SendMessageW(h, LVM_GETBKCOLOR, 0, 0) as u32);
@@ -216,7 +255,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                 }
                 CDDS_ITEMPREPAINT => {
                     let (dc, mut r, i) = (nm.hdc, nm.rc, nm.dwItemSpec);
-                    fill_rect_solid(dc, &r, pal().bg);
+                    fill_rect_solid(dc, &r, headbg());
                     r.bottom -= under_header();
                     let mut client = RECT::default();
                     GetClientRect(h, &mut client);
@@ -259,10 +298,10 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if (goes || matches!(m, WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_HSCROLL | LVM_SCROLL | LVM_ENSUREVISIBLE)) && EDIT_ROW.get() < 0 && !desk()
         && IsWindowVisible(h) != 0 && SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_LIST as isize
     {
-        DefWindowProcW(h, WM_SETREDRAW, 0, 0);
-        let taken = if m == WM_KEYDOWN { range_sel::on_key_down(h, wp, lp) } else { None };
-        let result = taken.unwrap_or_else(|| DefSubclassProc(h, m, wp, lp));
-        DefWindowProcW(h, WM_SETREDRAW, 1, 0);
+        let result = slide::unseen(h, || {
+            let taken = if m == WM_KEYDOWN { range_sel::on_key_down(h, wp, lp) } else { None };
+            taken.unwrap_or_else(|| DefSubclassProc(h, m, wp, lp))
+        });
         RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_FRAME | RDW_NOERASE);
         return result;
     }

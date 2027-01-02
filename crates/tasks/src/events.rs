@@ -156,6 +156,10 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.soon(130); // rates need a moment between two looks
                 Some(0)
             }
+            ARRIVED => {
+                a.on_adapters();
+                Some(0)
+            }
             WM_TIMER if w == SOON_TIMER => {
                 a.on_soon();
                 Some(0)

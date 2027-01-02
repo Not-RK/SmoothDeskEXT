@@ -96,6 +96,7 @@ pub(crate) unsafe fn present_buffered(target: HDC, w: i32, h: i32, draw: impl Fn
     let bmp = CreateCompatibleBitmap(target, w, h);
     let old = SelectObject(mem, bmp);
     draw(mem);
+    ui::asked(windows_sys::Win32::Graphics::Gdi::WindowFromDC(target), mem, RECT { left: 0, top: 0, right: w, bottom: h });
     BitBlt(target, 0, 0, w, h, mem, 0, 0, SRCCOPY);
     SelectObject(mem, old);
     DeleteObject(bmp);

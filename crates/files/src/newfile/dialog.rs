@@ -240,7 +240,7 @@ pub(crate) unsafe fn add_type_dialog(h: HWND) {
     let name_cue = t!("Например, Документ Markdown", "For example, Markdown document", ar: "على سبيل المثال، مستند Markdown", ja: "例: Markdown ドキュメント", pt: "Por exemplo, documento Markdown", zh: "例如 Markdown 文档", es: "Por ejemplo, documento Markdown", de: "Zum Beispiel Markdown-Dokument", fr: "Par exemple, document Markdown", tr: "Örneğin Markdown belgesi", tw: "例如 Markdown 文件", uk: "Наприклад, Документ Markdown", pl: "Na przykład dokument Markdown");
     let name = mk(&l.name_edit, ID_NAME, name_cue);
     DLG.with_borrow_mut(|d| if let Some(d) = d { d.ext = ext; d.name = name; });
-    ui::dark_title(win);
+    ui::asks(win, &[ext, name]);
     if !owner.is_null() { EnableWindow(owner, 0); }
     ShowWindow(win, SW_SHOW);
     SetForegroundWindow(win);

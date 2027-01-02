@@ -47,15 +47,6 @@ impl Pic {
         premultiply(&mut bits);
         Some(Self { w, h, bits })
     }
-    /// The caller deletes it.
-    pub fn bitmap(&self) -> HBITMAP {
-        unsafe {
-            let mut to = ptr::null_mut();
-            let b = CreateDIBSection(ptr::null_mut(), &header(self.w, self.h), DIB_RGB_COLORS, &mut to, ptr::null_mut(), 0);
-            if !b.is_null() { ptr::copy_nonoverlapping(self.bits.as_ptr(), to.cast(), self.bits.len()); }
-            b
-        }
-    }
 }
 fn header(w: i32, h: i32) -> BITMAPINFO {
     BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..unsafe { std::mem::zeroed() } }, ..unsafe { std::mem::zeroed() } }
@@ -73,12 +64,6 @@ fn inside(p: &Path, most: i32, go: &dyn Fn() -> bool) -> Option<Pic> {
 struct Com;
 impl Com { fn new() -> Self { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } Self } }
 impl Drop for Com { fn drop(&mut self) { unsafe { CoUninitialize() } } }
-
-/// For the picture next to the pointer.
-pub fn picture(p: &Path, most: i32, go: &dyn Fn() -> bool) -> Option<Pic> {
-    let _com = Com::new();
-    inside(p, most, go)
-}
 
 pub struct Loaded { pub path: PathBuf, pub name: String, pub lines: Vec<String>, pub pic: Option<Pic>, pub own: bool, pub app: Option<String>, pub media: Option<Media>, pub more: bool }
 impl Loaded {
@@ -144,7 +129,7 @@ pub fn quick(path: PathBuf, most: i32, icon: i32) -> Loaded {
 }
 pub fn slow(path: &Path, most: i32, go: &dyn Fn() -> bool) -> Later {
     let _com = Com::new();
-    // Only the explicit Space preview needs full resolution. Hover uses picture().
+    // Only the explicit Space preview needs full resolution.
     let pic = if go() && is_pic(path) {
         smooth_platform::image::load(&path.to_string_lossy(), most as u32).ok().map(|p| Pic {
             w: p.w as i32, h: p.h as i32,

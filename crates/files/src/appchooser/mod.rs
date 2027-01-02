@@ -236,7 +236,7 @@ pub(super) unsafe fn choose(h: HWND, file: &Path) {
     SendMessageW(edit, 0x1501, 1, w(t!("Поиск приложений", "Search apps", ar: "البحث في التطبيقات", ja: "アプリを検索", pt: "Pesquisar aplicativos", zh: "搜索应用", es: "Buscar aplicaciones", de: "Apps suchen", fr: "Rechercher des applications", tr: "Uygulama ara", tw: "搜尋應用程式", uk: "Пошук програм", pl: "Szukaj aplikacji")).as_ptr() as isize); // EM_SETCUEBANNER
     SetWindowSubclass(edit, Some(edit_proc), 1, 0); winrust_common::caret::smooth(edit);
     CH.with_borrow_mut(|c| if let Some(c) = c { c.win = win; c.edit = edit; });
-    ui::dark_title(win);
+    ui::asks(win, &[edit]);
     // the apps of the Start menu and everything Windows knows for the type take a moment: on a thread, the window is up at once
     let (id, file2) = (win as isize, file.to_path_buf());
     std::thread::spawn(move || {

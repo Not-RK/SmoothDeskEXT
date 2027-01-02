@@ -31,7 +31,6 @@ pub(crate) const WM_RENAMED: u32 = WM_APP + 13; // rename finished: wp = Box<(ro
 pub(crate) const WM_SEARCH: u32 = WM_APP + 14; // background local/network search worker -> UI: wp = Box<finding::SearchStep>
 pub(crate) const WM_GONE: u32 = WM_APP + 16; // search hits a finished file job deleted or moved: wp = Box<HashSet<PathBuf>>
 pub(crate) const WM_PICTURE: u32 = WM_APP + 18; // the shell: a picture that was still being made is there (sh/later.rs)
-pub(crate) const WM_IMAGE: u32 = WM_APP + 20; // preview worker -> list: wp = hover seq, lp = HBITMAP
 pub(crate) const WM_DESK_RENDER: u32 = WM_APP + 30; // desktop compositor dirty-rect render trigger
 pub(crate) const WM_APPS: u32 = WM_APP + 31; // appchooser worker -> window: full list is waiting in inbox
 pub(crate) const WM_KEYSTEP: u32 = WM_APP + 32; // appchooser search field -> window: wp = virtual key
@@ -53,6 +52,7 @@ pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -
 
 pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window changed the size cache settings
 pub(crate) const WM_DRIVES: u32 = WM_APP + 59; // the drives were read: wp = Box<ui::News>
+pub(crate) const WM_HALF: u32 = WM_APP + 60; // between a window and the half in it, see split.rs
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
@@ -170,7 +170,6 @@ mod tests {
             ("WM_SEARCH", WM_SEARCH),
             ("WM_GONE", WM_GONE),
             ("WM_PICTURE", WM_PICTURE),
-            ("WM_IMAGE", WM_IMAGE),
             ("WM_DESK_RENDER", WM_DESK_RENDER),
             ("WM_APPS", WM_APPS),
             ("WM_KEYSTEP", WM_KEYSTEP),

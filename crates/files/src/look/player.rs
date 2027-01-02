@@ -46,6 +46,9 @@ impl Now {
     fn at(&self) -> f64 { if self.playing && self.at > 0.0 { (self.at + self.when.elapsed().as_secs_f64()).min(self.long.max(self.at)) } else { self.at } }
 }
 
+/// In this time Windows knows how long a file is. If not, it has nothing to play it with, and only tells those who listen.
+const KNOWN: u128 = 4000;
+
 /// How long until it has to be looked at again, in milliseconds. At rest never.
 fn pause(asked: u128, now: &Now) -> u32 {
     if asked < 800 { 25 } else if now.playing || now.long == 0.0 { 250 } else { u32::MAX }
@@ -53,7 +56,7 @@ fn pause(asked: u128, now: &Now) -> u32 {
 unsafe fn run(s: &Shared, p: &Path, on: HWND) {
     let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     if let Some(it) = open(p, on) {
-        let mut asked = Instant::now();
+        let (mut asked, begun) = (Instant::now(), Instant::now());
         'on: loop {
             for what in std::mem::take(&mut *s.todo.lock().unwrap()) {
                 asked = Instant::now();
@@ -61,7 +64,9 @@ unsafe fn run(s: &Shared, p: &Path, on: HWND) {
             }
             let (at, long) = (it.GetPosition(&UNIT), it.GetDuration(&UNIT));
             let now = Now { playing: playing(&it), at: at.map_or(0.0, |v| seconds(&v)), long: long.map_or(0.0, |v| seconds(&v)), when: Instant::now(), failed: false };
+            let now = Now { failed: now.long == 0.0 && !now.playing && begun.elapsed().as_millis() > KNOWN, ..now };
             *s.now.lock().unwrap() = now;
+            if now.failed { break; }
             MsgWaitForMultipleObjects(1, &s.wake, 0, pause(asked.elapsed().as_millis(), &now), QS_ALLINPUT);
             let mut m: MSG = std::mem::zeroed();
             while PeekMessageW(&mut m, ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { DispatchMessageW(&m); }
@@ -91,6 +96,23 @@ fn seconds(v: &PROPVARIANT) -> f64 { u64::try_from(v).unwrap_or(0) as f64 / 1e7 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// What Windows says of each file in `SMOOTH_VIDEOS`, without a sound or a window.
+    #[test]
+    #[ignore]
+    fn what_plays() {
+        for f in std::fs::read_dir(std::env::var("SMOOTH_VIDEOS").unwrap()).unwrap().flatten() {
+            let on = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w("Static").as_ptr(), ptr::null(), WS_POPUP, -900, -900, 320, 180, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null()) };
+            let p = Player::new(&f.path(), on);
+            let from = Instant::now();
+            let mut first = None;
+            while from.elapsed().as_millis() < 4600 {
+                unsafe { let mut m: MSG = std::mem::zeroed(); while PeekMessageW(&mut m, ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { DispatchMessageW(&m); } }
+                if first.is_none() && p.at() > 0.0 { first = Some(from.elapsed().as_millis()); }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            println!("{:?} first {first:?} at {:.2} long {:.2} playing {} failed {}", f.file_name(), p.at(), p.long(), p.playing(), p.failed());
+        }
+    }
     #[test]
     fn it_goes_on_by_the_clock_and_rests_when_paused() {
         let when = Instant::now() - std::time::Duration::from_secs(2);

@@ -267,6 +267,26 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
     ui.p.icon(sign, r, (r.h * 0.4).min(22.0), c.dim);
 }
 
+/// A QR code, dark on light in every look: some cameras want it that way.
+fn squares(ui: &Ui, q: &smooth_core::qr::Code, a: Rect) {
+    use smooth_core::color::Color;
+    let n = (q.size + 8) as f32;
+    let k = ((a.w * ui.p.scale / n).floor() / ui.p.scale).max(1.0 / ui.p.scale);
+    let px = |v: f32| (v * ui.p.scale).round() / ui.p.scale;
+    ui.p.fill(a, 14.0, Color::WHITE);
+    let (x0, y0) = (px(a.cx() - k * q.size as f32 / 2.0), px(a.cy() - k * q.size as f32 / 2.0));
+    for y in 0..q.size {
+        let mut x = 0;
+        while x < q.size {
+            let run = (x..q.size).take_while(|x| q.dark(*x, y)).count();
+            if run > 0 {
+                ui.p.fill(rect(x0 + x as f32 * k, y0 + y as f32 * k, run as f32 * k, k), 0.0, Color::BLACK);
+            }
+            x += run + 1;
+        }
+    }
+}
+
 /// A closer look at what is selected, and all that can be done with it.
 fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     let (st, c) = (ui.st, ui.c);
@@ -277,7 +297,7 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     match &i.kind {
         StashKind::Image(p) => more.extend([(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), (g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]),
         StashKind::Files(f) => more.extend(f.first().map(|f| (g::FOLDER, tr("Show in folder"), Act::Reveal(f.clone())))),
-        StashKind::Text(_) => more.extend(i.link().map(|l| (g::GLOBE, tr("Open link"), Act::Url(l.into())))),
+        StashKind::Text(_) => more.extend(i.link().into_iter().flat_map(|l| [(g::GLOBE, tr("Open link"), Act::Url(l.into())), (g::QR, "QR code", Act::StashQr(i.id))])),
         StashKind::Code { .. } => {}
     }
     more.push(if i.pinned { (g::UNPIN, tr("Unpin"), Act::StashPin(i.id)) } else { (g::PIN, tr("Keep"), Act::StashPin(i.id)) });
@@ -318,9 +338,15 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
             }
             None if i.link().is_some() => {
                 let (t, w) = (t.trim(), a.w - 24.0);
-                let h = ui.p.height(t, 12.5, 400, w).min(120.0);
-                let mut a = a.center(w, 72.0 + 16.0 + 24.0 + 4.0 + h);
-                tile(ui, i, a.cut_top(72.0).center(72.0, 72.0), 20.0);
+                let code = smooth_core::qr::code(t).filter(|_| st.qr == Some(i.id));
+                let h = ui.p.height(t, 12.5, 400, w).min(if code.is_some() { 36.0 } else { 120.0 });
+                let mark = if code.is_some() { (a.h - 16.0 - 24.0 - 4.0 - h).clamp(72.0, 300.0).min(w) } else { 72.0 };
+                let mut a = a.center(w, mark + 16.0 + 24.0 + 4.0 + h);
+                let at = a.cut_top(mark).center(mark, mark);
+                match code {
+                    Some(q) => squares(ui, &q, at),
+                    None => tile(ui, i, at, 20.0),
+                }
                 a.cut_top(16.0);
                 let site = title(i);
                 ui.center(site.split(['/', '?', '#']).next().unwrap_or(&site), a.cut_top(24.0), 17.0, 600, c.text);

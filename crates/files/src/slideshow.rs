@@ -106,10 +106,30 @@ fn next(list: &[PathBuf], current: Option<&Path>, shuffle: bool, round: &mut Vec
     None
 }
 
+pub(super) fn ini_path() -> Option<PathBuf> {
+    Some(PathBuf::from(env::var_os("APPDATA")?).join(r"Microsoft\Windows\Themes\slideshow.ini"))
+}
+
+/// Shuffled or not, and the milliseconds between two pictures.
+pub(super) fn options() -> (bool, u32) {
+    (reg::get_dword(OPTIONS, "Shuffle") == Some(1), reg::get_dword(OPTIONS, "Interval").unwrap_or(1_800_000))
+}
+pub(super) fn set_options(shuffle: bool, interval: u32) -> bool {
+    reg::set_dword(OPTIONS, "Shuffle", shuffle as u32) && reg::set_dword(OPTIONS, "Interval", interval)
+}
+/// The next picture, or the one before, at once.
+pub(super) fn advance(forward: bool) -> bool {
+    let Some((folder, files)) = source() else { return false };
+    let mut list = if files.is_empty() { pictures(&folder) } else { files.into_iter().filter(|p| is_wallpaper_image(p)).collect() };
+    if !forward { list.reverse(); }
+    let picture = next(&list, wallpaper::stamp().0.as_deref(), forward && options().0, &mut Vec::new(), wallpaper::readable);
+    // One picture alone, which is there already, is no failure; neither is a folder that is still empty.
+    picture.is_none_or(|p| wallpaper::set(&p.to_string_lossy()))
+}
+
 /// The slideshow's folder, and its files when single pictures were chosen (none = the whole folder).
-fn source() -> Option<(PathBuf, Vec<PathBuf>)> {
-    let ini = PathBuf::from(env::var_os("APPDATA")?).join(r"Microsoft\Windows\Themes\slideshow.ini");
-    let ini = String::from_utf8_lossy(&fs::read(ini).ok()?).into_owned();
+pub(super) fn source() -> Option<(PathBuf, Vec<PathBuf>)> {
+    let ini = String::from_utf8_lossy(&fs::read(ini_path()?).ok()?).into_owned();
     let (root, items) = lists(&ini)?;
     Some((path_of(&root)?, items.iter().filter_map(|i| path_of(i)).collect()))
 }
@@ -120,6 +140,28 @@ fn lists(ini: &str) -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
     let root = value("ImagesRootPIDL")?;
     let items = (0..).map_while(|i| value(&format!("Item{i}"))).map(|i| [&root[..root.len() - 2], &i[..]].concat()).collect();
     Some((root, items))
+}
+
+/// The file as Windows has it, for the folder `root` and the pictures `items` in it.
+pub(super) fn ini_of(root: &[u8], items: &[Vec<u8>]) -> String {
+    let lines = items.iter().enumerate().map(|(i, l)| format!("Item{i}={}\r\n", written(l))).collect::<String>();
+    format!("[Slideshow]\r\nImagesRootPIDL={}\r\n{lines}", written(root))
+}
+/// The other way round of `id_list`.
+fn written(list: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (mut s, mut acc, mut bits) = (String::new(), 0u32, 0);
+    for b in (list.len() as u16).to_le_bytes().into_iter().chain(list.iter().copied()) {
+        acc |= u32::from(b) << bits;
+        bits += 8;
+        while bits >= 6 {
+            s.push(ABC[acc as usize & 63] as char);
+            acc >>= 6;
+            bits -= 6;
+        }
+    }
+    if bits > 0 { s.push(ABC[acc as usize & 63] as char); }
+    s
 }
 
 /// An ID list as Windows writes it to an .ini: its size in two bytes, then the list, in the Base64 alphabet but with the lowest
@@ -148,7 +190,7 @@ fn id_list(s: &str) -> Option<Vec<u8>> {
     }
 }
 
-fn path_of(list: &[u8]) -> Option<PathBuf> {
+pub(super) fn path_of(list: &[u8]) -> Option<PathBuf> {
     use windows::Win32::UI::Shell::{GPFIDL_DEFAULT, SHGetPathFromIDListEx};
     let mut b = [0u16; 1024];
     // SAFETY: `id_list` checked that the list ends inside the slice.
@@ -174,6 +216,14 @@ mod tests {
         assert_eq!(lists(&format!("[Slideshow]\r\nImagesRootPIDL={DRIVE}\r\n")), Some((list, vec![])));
     }
 
+    #[test]
+    fn what_is_written_is_read_again() {
+        let root = id_list(DRIVE).unwrap();
+        let item = vec![5, 0, 1, 2, 3, 0, 0];
+        assert_eq!(id_list(&written(&root)), Some(root.clone()));
+        let (back, items) = lists(&ini_of(&root, &[item.clone(), item.clone()])).unwrap();
+        assert_eq!((back, items[1].clone(), items.len()), (root.clone(), [&root[..root.len() - 2], &item[..]].concat(), 2));
+    }
     #[test]
     fn a_damaged_or_empty_file_is_no_slideshow() {
         assert_eq!(lists(""), None); // Windows empties the file when the slideshow ends

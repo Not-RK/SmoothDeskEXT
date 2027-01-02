@@ -28,8 +28,15 @@ pub(crate) unsafe fn fill_rect_solid(dc: HDC, r: &RECT, c: u32) {
     SetDCBrushColor(dc, prev);
 }
 
+/// How round `fill` makes the corners of `r`, across the whole of the circle.
+pub(crate) fn across(r: RECT, rad: i32) -> i32 {
+    // See-through, it has corners as soft as those of the bar: what is as high as a row becomes a pill.
+    let soft = if !winrust_common::home::look().is_some_and(|l| l.clear) { 1 } else if (r.right - r.left).min(r.bottom - r.top) >= sc(26) { 3 } else { 2 };
+    if winrust_common::style::style().square() { 0 } else { rad * soft }
+}
+
 unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
-    let rad = if winrust_common::style::style().square() { 0 } else { rad };
+    let rad = across(r, rad);
     use windows_sys::Win32::Graphics::GdiPlus::*;
     let (wd, ht) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
     if wd <= 0.0 || ht <= 0.0 { return; }
@@ -160,7 +167,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         // what is in it keeps its size while the tab opens
         let whole = rc(t.left, t.top, t.left + whole.right - whole.left, t.bottom);
         let by = whole.left - l.tabs[i].left;
-        let close = if labels.len() > 1 && l.close[i].right > 0 { rc(l.close[i].left + by, l.close[i].top, l.close[i].right + by, l.close[i].bottom) } else { rc(0, 0, 0, 0) };
+        let close = if (labels.len() > 1 || crate::split::on()) && l.close[i].right > 0 { rc(l.close[i].left + by, l.close[i].top, l.close[i].right + by, l.close[i].bottom) } else { rc(0, 0, 0, 0) };
         let (text_r, has_spot) = tab_caption(whole, close, colors[i].is_some());
         if has_spot { if let Some(c) = colors[i] { spot(dc, t.left + sc(16), (t.top + t.bottom) / 2, c); } }
         if text_r.right > text_r.left { clipped(dc, *t, || text(dc, &labels[i], text_r, mix(pal().dim, pal().text, ta.max(th)), DT_LEFT)); }
@@ -168,7 +175,8 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             let c = close;
             SelectObject(dc, f_small);
             let c = glyph::fit(dc, "\u{E711}", c);
-            glow(dc, CLOSE + i as i32, c, mix(pal().bg, pal().active, ta), pal().hover, sc(6), hot == CLOSE + i as i32);
+            // lit in a shade of the accent, as the tab is
+            glow(dc, CLOSE + i as i32, c, mix(pal().bg, pal().active, ta), mix(mix(pal().bg, pal().active, ta.max(0.7)), pal().text, 0.18), sc(6), hot == CLOSE + i as i32);
             text(dc, "\u{E711}", c, mix(pal().dim, pal().text, if hot == CLOSE + i as i32 { 1.0 } else { 0.4 }), DT_CENTER);
         }
     }
@@ -272,7 +280,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
         if let Some(q) = &searching {
             SelectObject(dc, f_txt);
-            text(dc, &if recent() { recent_label().to_string() } else { tf!("Результаты для «{q}»", "Results for \u{201C}{q}\u{201D}", ar: "نتائج “{q}”", ja: "「{q}」の検索結果", pt: "Resultados para \u{201C}{q}\u{201D}", zh: "“{q}”的搜索结果", es: "Resultados de «{q}»", de: "Ergebnisse für „{q}“", fr: "Résultats pour « {q} »", tr: "\u{201C}{q}\u{201D} için sonuçlar", tw: "「{q}」的搜尋結果", uk: "Результати для «{q}»", pl: "Wyniki dla „{q}”") }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
+            text(dc, &if recent() { recent_label().to_string() } else { tf!("Результаты для «{q}»", "Results for \u{201C}{q}\u{201D}", ar: "نتائج “{q}”", ja: "「{q}」の検索結果", pt: "Resultados para \u{201C}{q}\u{201D}", zh: "“{q}”的搜索结果", es: "Resultados de «{q}»", de: "Ergebnisse für „{q}“", fr: "Résultats pour « {q} »", tr: "\u{201C}{q}\u{201D} için sonuçlar", tw: "「{q}」的搜尋結果", uk: "Результати для «{q}»", pl: "Wyniki dla „{q}”") }, rc(x0 + sc(8), l.pill.top, x1.max(x0 + sc(8)), l.pill.bottom), pal().accent, DT_LEFT);
         } else {
             let parts = crumbs_of(&dir);
             let width = |s: &str| { let mut r = rc(0, 0, 0, 0); DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX); let (a, c) = bearings(dc, &s.encode_utf16().collect::<Vec<_>>()); r.right - a - c + 2 * sc(8) };
@@ -298,15 +306,23 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
                 x = r.right;
                 if i < last {
                     SelectObject(dc, f_small);
-                    text(dc, "\u{E76C}", rc(x, t, x + chev, b), mix(pal().dim, pill(), 0.3), DT_CENTER);
+                    // in the middle of the capitals, which is a little below that of the line
+                    text(dc, "\u{E76C}", rc(x, t + sc(1), x + chev, b + sc(1)), mix(pal().dim, pill(), 0.3), DT_CENTER);
                     x += chev;
                 }
             }
         }
     }
+    if focused && GetWindowTextLengthW(edit) == 0 {
+        HINT.with_borrow(|t| if !t.is_empty() {
+            SelectObject(dc, f_txt);
+            text(dc, String::from_utf16_lossy(t).trim_end_matches('\0'), rc(l.pill.left + sc(48), l.pill.top, if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(12) }, l.pill.bottom), pal().dim, DT_LEFT);
+        });
+    }
     CRUMBS.set(crumbs);
 
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome
+    if winrust_common::frost::on(hwnd) { winrust_common::frost::retouch(dc, cr, &[pal().bg, listbg()], winrust_common::frost::KEPT); }
     FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }

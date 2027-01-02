@@ -13,7 +13,8 @@ const SEP_H: i32 = 7;
 const EDGE: i32 = 12;
 const ICON_SLOT: i32 = 24;
 const SIDE: i32 = 7; // of the arrow and the check mark, to the right edge
-const RIGHT: i32 = 26; // kept free after the label: the arrow of a submenu stands there
+const RIGHT: i32 = 36; // kept free after the label: the arrow of a submenu or the mark stands there
+const GAP: i32 = 6; // between the icon and the label, more than what the slot of the icon leaves free
 const ICON_PX: i32 = 14;
 const GLYPH_PX: i32 = 14; // symbol glyphs follow DPI only, not text scale
 pub(super) const PAD: i32 = 4;
@@ -115,6 +116,35 @@ unsafe fn shape() {
 
 /// WM_MEASUREITEM / WM_DRAWITEM for our items; false: an extension or the default window proc owns it.
 pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
+    if msg != WM_DRAWITEM { return paint(h, msg, lp); }
+    let di = &*(lp as *const DRAWITEMSTRUCT);
+    let Some(e) = ours(di.CtlType, di.itemData) else { return paint(h, msg, lp) };
+    let (r, glass) = (di.rcItem, chrome::glassy());
+    let (wide, tall) = (r.right - r.left, r.bottom - r.top);
+    // Put together out of sight: on the screen its ground would be seen before it is glass, as a flash along the whole row
+    // whenever the pointer is quick.
+    let done = (wide > 0 && tall > 0).then(|| super::ghost::canvas(wide, tall, |dc, bits| {
+        SetViewportOrgEx(dc, -r.left, -r.top, ptr::null_mut());
+        let apart = DRAWITEMSTRUCT { hDC: dc, ..*di };
+        let done = paint(h, msg, &apart as *const _ as LPARAM);
+        GdiFlush();
+        if glass { winrust_common::frost::alpha(bits, &[pal().bg], KEPT); }
+        BitBlt(di.hDC, r.left, r.top, wide, tall, dc, r.left, r.top, SRCCOPY);
+        done
+    })).flatten();
+    let Some(done) = done else { return paint(h, msg, lp) };
+    if e.sub {
+        ExcludeClipRect(di.hDC, r.left, r.top, r.right, r.bottom); // keeps the system from painting its own arrow over ours
+    }
+    done
+}
+/// How much of the ground a menu of glass keeps: its colour is in the glass.
+const KEPT: u32 = 0;
+
+/// A row on the solid ground of a menu without glass.
+pub(super) unsafe fn solid(di: &DRAWITEMSTRUCT) -> bool { paint(ptr::null_mut(), WM_DRAWITEM, di as *const _ as LPARAM) }
+
+unsafe fn paint(h: HWND, msg: u32, lp: LPARAM) -> bool {
     if msg == WM_MEASUREITEM {
         let mi = &mut *(lp as *mut MEASUREITEMSTRUCT);
         let Some(e) = ours(mi.CtlType, mi.itemData) else { return false };
@@ -145,7 +175,7 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
         SelectObject(dc, old);
         DeleteObject(f);
         ReleaseDC(h, dc);
-        (mi.itemWidth, mi.itemHeight) = ((width + sc(EDGE + RIGHT - 4 + if e.bare { 12 } else { ICON_SLOT } + if e.checked { 8 } else { 0 })) as u32, sc(MROW) as u32);
+        (mi.itemWidth, mi.itemHeight) = ((width + sc(EDGE + RIGHT - 4 + if e.bare { 12 } else { ICON_SLOT + GAP } + if e.checked { 8 } else { 0 })) as u32, sc(MROW) as u32);
         return true;
     }
     let di = &*(lp as *const DRAWITEMSTRUCT);
@@ -176,21 +206,23 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     let ink = if e.off { winrust_common::style::mix(pal().bg, pal().dim, 0.55) } else { pal().text };
     let icon = RECT { left: r.left + sc(EDGE), right: r.left + sc(EDGE + ICON_SLOT), ..r };
     let bitmap = e.icon.as_ref().map_or(e.bitmap, super::assets::Icon::bitmap);
-    if !bitmap.is_null() { bitmap_icon(dc, bitmap, icon); }
+    let checked = e.checked || di.itemState & ODS_CHECKED != 0;
+    if checked && e.sub && !e.bare {} // the mark stands there
+    else if !bitmap.is_null() { bitmap_icon(dc, bitmap, icon); }
     else { text(dc, e.glyph, icon, if e.off { ink } else { pal().dim }, DT_CENTER); }
     let right = RECT { left: r.right - sc(SIDE + ICON_SLOT), right: r.right - sc(SIDE), ..r };
-    let checked = e.checked || di.itemState & ODS_CHECKED != 0;
     let checkmark = e.checkmarks[checked as usize];
     if !checkmark.is_null() {
         let r = if !bitmap.is_null() && !e.sub && shortcut.is_empty() { right } else { icon };
         bitmap_icon(dc, checkmark, r);
     } else if checked {
-        text(dc, "\u{E73E}", if !e.bare && (e.sub || !shortcut.is_empty()) { icon } else { right }, pal().accent, DT_CENTER);
+        // right of the keys there is room for it; only the arrow of a submenu is there too, and then it takes the place of the icon
+        text(dc, "\u{E73E}", if e.sub && !e.bare { icon } else { right }, pal().accent, DT_CENTER);
     }
     if e.sub { text(dc, "\u{E76C}", right, pal().dim, DT_CENTER); }
 
     SelectObject(dc, f_txt);
-    let mut bounds = RECT { left: r.left + sc(EDGE + if e.bare { 0 } else { ICON_SLOT }), right: r.right - sc(RIGHT), ..r };
+    let mut bounds = RECT { left: r.left + sc(EDGE + if e.bare { 0 } else { ICON_SLOT + GAP }), right: r.right - sc(RIGHT), ..r };
     if !shortcut.is_empty() {
         let sr = bounds;
         draw_text(dc, shortcut, sr, pal().dim, DT_RIGHT | DT_NOPREFIX);
@@ -204,8 +236,5 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     RestoreDC(dc, saved);
     SetBkMode(dc, TRANSPARENT as i32);
     SetBkColor(dc, pal().bg);
-    if e.sub {
-        ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom); // keeps the system from painting its own arrow over ours
-    }
     true
 }

@@ -66,7 +66,7 @@ pub(super) unsafe fn paint(h: HWND) {
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
     // hairline between list and pane: thicker and lit in the accent while the grip is hovered or dragged (like the nav splitter)
-    let grip = ui::hover_amt(GRIP_KEY, GRIP_HOT.get() || dragging());
+    let grip = ui::hover_amt(GRIP_KEY, dragging() || ui::rested(GRIP_KEY, GRIP_HOT.get()));
     let gw = if grip > 0.05 { sc(2).max(2) } else { 1 };
     ui::fill(dc, RECT { left: 0, top: 0, right: gw, bottom: cr.bottom }, ui::mix(pal().line, pal().accent, grip), 0);
 
@@ -172,8 +172,7 @@ pub(super) unsafe fn paint(h: HWND) {
 /// The width (DIP) a drag of the left edge to cursor `cur_x` asks for: it starts from the pane width `start_w` at the
 /// press, grows as the pointer moves left, and stays inside the pane's limits and the file list's minimum width.
 pub(super) unsafe fn dragged_width(h: HWND, start_w: i32, start_x: i32, cur_x: i32) -> i32 {
-    let mut pr: RECT = std::mem::zeroed();
-    GetClientRect(GetParent(h), &mut pr);
+    let pr = crate::split::client(GetParent(h));
     let nav = ui::nav_window() as HWND;
     let mut nw = 0;
     if !nav.is_null() {

@@ -138,7 +138,7 @@ impl SmoothScroll {
 }
 
 /// Returns `(row_h, row_snap)` for the list's current view mode.
-pub(super) unsafe fn scroll_metrics(h: HWND) -> (i32, Option<i32>) {
+pub(crate) unsafe fn scroll_metrics(h: HWND) -> (i32, Option<i32>) {
     let details = SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
     if details {
         let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };

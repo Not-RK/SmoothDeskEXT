@@ -31,6 +31,7 @@ fn with_kind(paths: Vec<PathBuf>) -> Vec<(PathBuf, bool)> {
 
 /// Opens every item: the files in their programs, the first folder in this tab (not with `tabs`), the others in tabs of their own.
 pub(crate) unsafe fn open_all(h: HWND, items: Vec<(PathBuf, bool)>, tabs: bool) {
+    let items = if chooser::on() { unsafe { chooser::opened(h, items) } } else { items };
     if ondesk::on() {
         for (p, dir) in items { if dir { ondesk::open_folder(&p) } else { unsafe { activate(h, p, false) } } }
         return;

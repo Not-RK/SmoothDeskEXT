@@ -119,13 +119,18 @@ impl Data {
 
     /// Забирает готовое из фоновой подготовки запуска (#1790): адаптеры и счётчики PDH. Не блокирует:
     /// пока поток не кончил, `gpus` пуст и `perf` нет — первый такт это переживает.
-    fn take_warm(&mut self) {
+    pub fn take_warm(&mut self) {
         let Some(rx) = self.warm.take() else { return };
         loop {
             match warm::poll(&rx) {
                 warm::Ready::Pending => return self.warm = Some(rx),
                 warm::Ready::Done(warm::WarmInit::Perf(p)) => self.src().perf = p,
                 warm::Ready::Done(warm::WarmInit::Gpus(g)) => self.gpus = g,
+                warm::Ready::Done(warm::WarmInit::Levels(l)) => {
+                    for (luid, dx) in l {
+                        self.gpus.iter_mut().filter(|g| g.adapter.luid == luid).for_each(|g| g.adapter.dx.clone_from(&dx));
+                    }
+                }
                 warm::Ready::Failed => return,
             }
         }

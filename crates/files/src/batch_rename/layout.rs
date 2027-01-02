@@ -17,6 +17,13 @@ pub(super) fn in_view(total: usize, lines: usize, first: usize) -> (usize, usize
     (first.min(total - shown), shown)
 }
 
+/// How high the window is for `total` names: with a line for each, as long as there are not too many.
+pub(super) fn height(total: usize, replace: bool) -> i32 {
+    const MOST: usize = 10;
+    let l = lay(0, 0, replace); // what is below the preview is counted from the bottom
+    l.preview.top + total.clamp(1, MOST) as i32 * ui::sc(ROW) - l.preview.bottom
+}
+
 pub(super) fn lay(w: i32, h: i32, replace: bool) -> Lay {
     let (pad, gap) = (ui::sc(24), ui::sc(8));
     let r = |left, top, right, bottom| RECT { left, top, right, bottom };
@@ -33,6 +40,16 @@ pub(super) fn lay(w: i32, h: i32, replace: bool) -> Lay {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_window_has_room_for_its_names_and_no_more() {
+        use super::{height, lay};
+        for replace in [false, true] {
+            for (total, lines) in [(1, 1), (2, 2), (7, 7), (10, 10), (400, 10)] {
+                assert_eq!(lay(500, height(total, replace), replace).lines(), lines, "{total} {replace}");
+            }
+        }
+        assert!(height(2, true) > height(2, false), "there are two fields then");
+    }
     #[test]
     fn the_preview_reaches_every_name() {
         use super::in_view;

@@ -986,6 +986,7 @@ impl App {
                 }
                 self.after(Tick::Display, 400);
             }
+            Ev::Environment => util::thread("environment", util::renew_environment),
             Ev::Display => self.after(Tick::Display, 400),
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
@@ -1339,7 +1340,7 @@ impl App {
             }
             Msg::Apps(mut v) => {
                 // Ours are found under the names of those they stand in for, unless there is none or one was pinned.
-                let ours = crate::parts::apps().into_iter().enumerate();
+                let ours = crate::parts::apps(true).into_iter().enumerate();
                 let ours: Vec<_> = ours.filter(|(i, a)| crate::parts::stands_for(*i, &v).is_none() || st.pins().contains(&a.id)).map(|(_, a)| a).collect();
                 v.extend(ours);
                 v.sort_by_cached_key(|a| a.name.to_lowercase());
@@ -1910,7 +1911,9 @@ impl App {
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
-            if [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
+            let full = [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id));
+            let desktop = || wins::desktop_shown(smooth_core::rect(s.m.x as f32, s.m.y as f32, s.m.w as f32, s.m.h as f32));
+            if full && !desktop() {
                 covered.push(s.m.id);
             }
         }

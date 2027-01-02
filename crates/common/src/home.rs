@@ -20,13 +20,17 @@ pub struct Look {
     /// 0x00BBGGRR
     pub accent: u32,
     pub lang: crate::Lang,
+    /// Whether the bars of the file manager and the terminal let what is behind them through, in the colours of the bar.
+    pub clear: bool,
     /// Is there glass at all, and how dark is it?
     pub glass: bool,
     pub tint: f32,
     /// Corners are square there.
     pub square: bool,
-    /// Companion style override: 0 = Auto, 1 = Glass, 2 = Sakura, 3 = Lagoon, 4 = Ruby.
-    pub style: u8,
+    /// Letters typed in a folder leave only the names with them. Otherwise they go to the next name that begins with them.
+    pub typing_filters: bool,
+    /// New windows fly out of the bar there.
+    pub flies: bool,
 }
 static ASK: OnceLock<fn() -> Look> = OnceLock::new();
 static LOOK: std::sync::Mutex<Option<Look>> = std::sync::Mutex::new(None);

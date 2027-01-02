@@ -103,6 +103,10 @@ pub fn real_taskmgr(args: &str, elevate: bool) -> bool {
 pub fn past_ifeo(exe: &str, line: &str) -> bool {
     sys::past_ifeo(exe, line)
 }
+/// The same, with the handle of the process; whoever asks for it closes it.
+pub fn start_past_ifeo(exe: &str, line: &str) -> Option<isize> {
+    sys::start_past_ifeo(exe, line)
+}
 /// The Run window's way to start what somebody has typed, or what stands in the list of programs for the sign-in.
 pub fn run_line(line: &str) -> bool {
     sys::run_task(line)

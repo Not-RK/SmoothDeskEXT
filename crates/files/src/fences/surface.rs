@@ -179,12 +179,44 @@ pub(crate) fn mouse_point(lp: LPARAM) -> POINT { POINT { x: lp as i16 as i32, y:
 /// raised by activation/focus on its own. `HWND_BOTTOM` joins the owner's z-order group, so it must NOT be combined
 /// with `SWP_NOOWNERZORDER`: that placed the popup below the desktop and made it disappear. Windows needs a second
 /// pass when the popup was previously below its owner; verify the adjacency and retry until the desktop is next below.
+///
+/// One that stands right is left alone: on its way down it is below the desktop for a moment, and with several fences that
+/// took turns every two seconds they all flickered (#87).
 pub(crate) fn lower_fence(h: HWND) {
     unsafe {
         let owner = GetWindow(h, GW_OWNER);
+        let inside = crate::desk::under::inside();
+        if stands(h, if inside.is_null() { owner } else { GetParent(inside) }) { return; }
         for _ in 0..2 {
             let _ = SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            if !owner.is_null() && GetWindow(h, GW_HWNDNEXT) == owner { break; }
+            if !owner.is_null() && GetWindow(h, GW_HWNDNEXT) == owner { return; }
         }
+        // Still below it: then right over it, under whatever is there.
+        if inside.is_null() && !owner.is_null() && !stands(h, owner) {
+            let above = GetWindow(owner, GW_HWNDPREV);
+            LIFTED.set(true);
+            SetWindowPos(h, if above.is_null() { HWND_TOP } else { above }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            LIFTED.set(false);
+        }
+    }
+}
+
+thread_local! {
+    /// A fence goes to a place of its own right now, and not to the bottom as it does otherwise.
+    pub(super) static LIFTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Is there nothing but other windows of ours, and those that are not to be seen, between the fence and the desktop?
+pub(super) unsafe fn stands(h: HWND, desktop: HWND) -> bool {
+    unsafe {
+        let mine = GetWindowThreadProcessId(h, ptr::null_mut());
+        let mut w = GetWindow(h, GW_HWNDNEXT);
+        for _ in 0..500 {
+            if w.is_null() { return false; }
+            if w == desktop { return true; }
+            if GetWindowThreadProcessId(w, ptr::null_mut()) != mine && IsWindowVisible(w) != 0 && IsIconic(w) == 0 { return false; }
+            w = GetWindow(w, GW_HWNDNEXT);
+        }
+        false
     }
 }

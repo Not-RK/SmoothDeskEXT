@@ -127,6 +127,11 @@ pub(super) fn spawn_past_ifeo(exe: &str, cmdline: &str) -> Result<HANDLE, u32> {
     }
 }
 
+/// The same, with the handle of the process; whoever asks for it closes it.
+pub fn start_past_ifeo(exe: &str, line: &str) -> Option<isize> {
+    spawn_past_ifeo(exe, line).ok().map(|h| h as isize)
+}
+
 pub fn past_ifeo(exe: &str, line: &str) -> bool {
     spawn_past_ifeo(exe, line).map(|h| unsafe { CloseHandle(h) }).is_ok()
 }

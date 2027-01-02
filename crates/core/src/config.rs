@@ -229,6 +229,8 @@ pub struct Bar {
     pub merged_dock: bool,
     pub hide: Hide,
     pub backing: Backing,
+    /// The edge lights up where the pointer touches it to bring the bar back.
+    pub edge_glow: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     pub work_area_gap: u8,
@@ -330,6 +332,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Custom Start menu size `(width, height)`, resized from its edges.
+    pub start_size: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -433,6 +437,7 @@ impl Default for Bar {
             merged_dock: false,
             hide: Hide::Never,
             backing: Backing::Off,
+            edge_glow: true,
             reserve_space: true,
             work_area_gap: 8,
             edge_gap: 8,
@@ -476,7 +481,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, start_size: None }
     }
 }
 impl Default for Alerts {

@@ -15,6 +15,9 @@ const TEXT: f32 = 12.0;
 struct Window(HWND);
 impl Drop for Window { fn drop(&mut self) { unsafe { DestroyWindow(self.0); } } }
 
+/// How large the card is, of its full size, when it comes out of a file and when it is back there.
+const SMALL: f32 = 0.8;
+
 pub struct Stage {
     glass: Glass,
     holder: ContainerVisual,
@@ -124,14 +127,14 @@ impl Stage {
         let _ = self.glass.pin(&self.holder, (all.w * self.scale).round(), (all.h * self.scale).round());
         let _ = self.glass.move_to(self.form(r), if from.is_some() { None } else { self.motion.follow() });
         if let Some(from) = from {
-            let _ = self.glass.pop_in(from, self.motion.popover());
+            let _ = self.glass.pop_in(from, self.motion.popover() * 3 / 2);
             let _ = self.glass.wake(true);
         }
     }
     pub fn put(&self, r: Rect) { let _ = self.glass.move_to(self.form(r), None); }
-    /// How long that takes, in milliseconds.
+    /// Back into the file it came out of. How long that takes, in milliseconds.
     pub fn leave(&self) -> u32 {
-        let t = self.motion.content_out().max(self.motion.popover() * 3 / 4);
+        let t = self.motion.popover() * 5 / 4;
         let _ = self.glass.pop_out(t);
         t.as_millis() as u32
     }

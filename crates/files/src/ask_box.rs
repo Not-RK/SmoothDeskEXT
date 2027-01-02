@@ -208,7 +208,7 @@ pub(crate) fn show(h: HWND, ask: &Ask) -> (Option<usize>, bool) {
         let win = CreateWindowExW(ex, class.as_ptr(), w(ask.title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
         if !win.is_null() {
             SetWindowLongPtrW(win, GWLP_USERDATA, &b as *const Boxed as isize);
-            ui::dark_title(win);
+            ui::asks(win, &[]);
             let was = !owner.is_null() && IsWindowEnabled(owner) != 0;
             if was { EnableWindow(owner, 0); }
             ui::show_painted(win, || _ = ShowWindow(win, SW_SHOW));

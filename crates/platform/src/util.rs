@@ -1,5 +1,6 @@
 //! Small helpers shared by the other modules.
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -306,6 +307,54 @@ pub fn foreground(w: HWND) {
             SwitchToThisWindow(w, true);
         }
     }
+}
+
+/// Take over what was changed in the variables of the user and the system. What is started from here gets ours.
+pub fn renew_environment() {
+    use windows::Win32::Security::*;
+    use windows::Win32::System::Environment::*;
+    static LAST: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let vars = unsafe {
+        let mut t = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &mut t).is_err() {
+            return;
+        }
+        let mut block = std::ptr::null_mut();
+        let made = CreateEnvironmentBlock(&mut block, Some(t), false);
+        let _ = CloseHandle(t);
+        if made.is_err() {
+            return;
+        }
+        let vars = variables(block as *const u16);
+        let _ = DestroyEnvironmentBlock(block);
+        vars
+    };
+    let set = |k: &str, v: Option<&str>| unsafe {
+        let value = v.map(HSTRING::from);
+        let _ = SetEnvironmentVariableW(&HSTRING::from(k), value.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())));
+    };
+    for k in last.iter().filter(|k| !vars.iter().any(|(n, _)| n.eq_ignore_ascii_case(k))) {
+        set(k, None);
+    }
+    for (k, v) in &vars {
+        set(k, Some(v));
+    }
+    *last = vars.into_iter().map(|(k, _)| k).collect();
+}
+unsafe fn variables(mut p: *const u16) -> Vec<(String, String)> {
+    let mut out = vec![];
+    unsafe {
+        while *p != 0 {
+            let start = PCWSTR(p);
+            let line = start.as_wide();
+            p = p.add(line.len() + 1);
+            if let Some((k, v)) = String::from_utf16_lossy(line).split_once('=').filter(|(k, _)| !k.is_empty()) {
+                out.push((k.into(), v.into()));
+            }
+        }
+    }
+    out
 }
 
 pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
