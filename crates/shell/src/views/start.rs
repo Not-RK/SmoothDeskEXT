@@ -336,7 +336,7 @@ fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>, tile_h: f32, icon_size: 
     }
 }
 
-fn tile_sized(ui: &Ui, r: Rect, id: &str, icon_size: f32) {
+fn tile_sized(ui: &mut Ui, r: Rect, id: &str, icon_size: f32) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
     ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
