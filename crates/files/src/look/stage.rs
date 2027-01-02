@@ -99,7 +99,7 @@ impl Stage {
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(windows::Win32::Foundation::HWND(win.0 as _), false)? };
         let all = c.CreateContainerVisual()?;
         target.SetRoot(&all)?;
-        let style = GlassStyle::new(&gfx, if look.is_none_or(|l| l.glass) { Backdrop::Live } else { Backdrop::Solid }, scale, if light { 0.25 } else { 0.45 }, Default::default())?;
+        let style = GlassStyle::new(&gfx, if look.is_none_or(|l| l.glass) { Backdrop::Live } else { Backdrop::Solid }, scale, if light { 0.25 } else { 0.45 })?;
         let glass = Glass::new(&gfx, (mw as f32, mh as f32))?;
         glass.cast(Cast::Panel, 1.0);
         glass.style(&style, &pal, std::time::Duration::ZERO)?;
@@ -127,7 +127,7 @@ impl Stage {
         let _ = self.glass.pin(&self.holder, (all.w * self.scale).round(), (all.h * self.scale).round());
         let _ = self.glass.move_to(self.form(r), if from.is_some() { None } else { self.motion.follow() });
         if let Some(from) = from {
-            let _ = self.glass.pop_in_by(from, self.motion.popover() * 3 / 2, SMALL);
+            let _ = self.glass.pop_in(from, self.motion.popover() * 3 / 2);
             let _ = self.glass.wake(true);
         }
     }
@@ -135,7 +135,7 @@ impl Stage {
     /// Back into the file it came out of. How long that takes, in milliseconds.
     pub fn leave(&self) -> u32 {
         let t = self.motion.popover() * 5 / 4;
-        let _ = self.glass.pop_out_by(t, SMALL);
+        let _ = self.glass.pop_out(t);
         t.as_millis() as u32
     }
     pub fn card(&self, l: &Lay, f: &Loaded, hot: Option<Part>) {

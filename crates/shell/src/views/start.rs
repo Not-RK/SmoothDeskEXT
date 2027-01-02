@@ -12,6 +12,14 @@ const TILE: f32 = 88.0;
 const FOLDER_COLS: usize = 4;
 pub const ICON_SIZE: f32 = 40.0;
 pub const FOLDER_RADIUS: f32 = 13.0;
+pub const MIN_W: f32 = 460.0;
+pub const MAX_W: f32 = 760.0;
+pub const MIN_H: f32 = 420.0;
+pub const DEFAULT_W: f32 = 540.0;
+pub const DEFAULT_MAX_H: f32 = 600.0;
+pub const RESIZE_R: &str = "start-resize-r";
+pub const RESIZE_B: &str = "start-resize-b";
+pub const RESIZE_BR: &str = "start-resize-br";
 const APP_HDR: f32 = 26.0;
 const APP_ROW: f32 = 38.0;
 pub const ROWS: usize = 7;
@@ -19,6 +27,16 @@ const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 202.0;
 const LINE: f32 = 36.0;
+
+fn metrics(w: f32) -> (f32, f32, f32, f32) {
+    let t = ((w - MIN_W) / (680.0 - MIN_W)).clamp(0.0, 1.0);
+    (
+        (12.0 + t * 6.0).round(),
+        (66.0 + t * 24.0).round(),
+        (31.0 + t * 10.0).round(),
+        (30.0 + t * 8.0).round(),
+    )
+}
 
 pub fn cols(folder: bool) -> usize {
     if folder { FOLDER_COLS } else { COLS }
@@ -46,12 +64,19 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
+    if let Some((w, h)) = st.cfg.search.start_size {
+        return (
+            w.clamp(MIN_W, (ctx.w - 24.0).min(MAX_W)),
+            h.clamp(MIN_H, (ctx.h - 24.0).max(MIN_H)),
+        );
+    }
+    let (pad, tile, _, _) = metrics(DEFAULT_W);
     let pins = pin_rows(st).clamp(1, 4) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else if st.start_grid { 34.0 + 2.0 * TILE } else { 34.0 + 180.0 };
-    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    let apps = if listed(st).is_empty() { 0.0 } else if st.start_grid { 34.0 + 2.0 * tile } else { 34.0 + 160.0 };
+    let list = 28.0 + pins * tile + if recent > 0.0 { 32.0 + recent * 44.0 } else { 0.0 } + apps;
+    (DEFAULT_W.min(ctx.w - 24.0), (pad + 44.0 + 10.0 + list + 10.0 + 36.0 + pad).min(DEFAULT_MAX_H).min(ctx.h - 24.0))
 }
 
 fn grouped_apps(st: &State) -> Vec<(char, Vec<&smooth_platform::apps::App>)> {
@@ -69,34 +94,50 @@ fn grouped_apps(st: &State) -> Vec<(char, Vec<&smooth_platform::apps::App>)> {
     groups
 }
 
-fn all_apps_height(st: &State) -> f32 {
+fn all_apps_height(st: &State, tile: f32, app_row: f32) -> f32 {
     let apps = listed(st);
     if apps.is_empty() {
         return 0.0;
     }
     if st.start_grid {
-        34.0 + apps.len().div_ceil(COLS) as f32 * TILE
+        34.0 + apps.len().div_ceil(COLS) as f32 * tile
     } else {
         let groups = grouped_apps(st);
-        34.0 + groups.len() as f32 * APP_HDR + apps.len() as f32 * APP_ROW
+        34.0 + groups.len() as f32 * APP_HDR + apps.len() as f32 * app_row
     }
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
-    let top = a.cut_top(48.0);
+    let area = ui.p.area();
+    let (pad, tile, _, app_row) = if searching(st) { (PAD, TILE, ICON_SIZE, APP_ROW) } else { metrics(area.w) };
+    if !searching(st) {
+        for (r, key, label) in [
+            (rect(area.right() - 14.0, area.y + 24.0, 14.0, (area.h - 52.0).max(0.0)), RESIZE_R, "Resize width"),
+            (rect(area.x + 24.0, area.bottom() - 14.0, (area.w - 52.0).max(0.0), 14.0), RESIZE_B, "Resize height"),
+            (rect(area.right() - 28.0, area.bottom() - 28.0, 22.0, 22.0), RESIZE_BR, "Resize start menu"),
+        ] {
+            let s = ui.spot(r, label, 0.0, Act::None);
+            s.glow = None;
+            s.drag = Some(key.into());
+        }
+        for (dx, dy) in [(12.0, 12.0), (17.0, 12.0), (12.0, 17.0)] {
+            ui.p.circle(area.right() - dx, area.bottom() - dy, 1.5, c.dim.alpha(0.45));
+        }
+    }
+    let mut a = area.inset(pad, pad);
+    let top = a.cut_top(if searching(st) { 48.0 } else { 44.0 });
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
-    a.cut_top(12.0);
+    a.cut_top(10.0);
     if searching(st) {
         return results(ui, a);
     }
-    let mut foot = a.cut_bottom(40.0);
-    a.cut_bottom(10.0);
-    let list = 30.0
-        + pin_rows(st) as f32 * TILE
-        + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + all_apps_height(st);
+    let mut foot = a.cut_bottom(36.0);
+    a.cut_bottom(8.0);
+    let list = 28.0
+        + pin_rows(st) as f32 * tile
+        + if recent(st) > 0 { 32.0 + recent(st).div_ceil(2) as f32 * 44.0 } else { 0.0 }
+        + all_apps_height(st, tile, app_row);
     ui.out.body = Some((a, list));
 
     let me = foot.cut_left(240.0);
@@ -213,9 +254,12 @@ pub fn folder(ui: &mut Ui) {
 pub fn folder_body(ui: &mut Ui) {
     let Some(f) = ui.st.start_folder() else { return };
     let mut a = ui.p.area();
-    grid(ui, &mut a, Some(f.id));
+    grid(ui, &mut a, Some(f.id), TILE, ICON_SIZE);
 }
 
+pub fn tile_icon_sized(spot: Rect, icon_size: f32) -> Rect {
+    rect(spot.cx() - icon_size / 2.0, spot.y + 10.0, icon_size, icon_size)
+}
 pub fn tile_icon(spot: Rect) -> Rect {
     rect(spot.cx() - ICON_SIZE / 2.0, spot.y + 12.0, ICON_SIZE, ICON_SIZE)
 }
@@ -226,12 +270,16 @@ pub fn folder_plate(spot: Rect) -> Rect {
 }
 
 fn tile_name(ui: &Ui, r: Rect, name: &str) {
-    ui.center(name, rect(r.x + 9.0, r.bottom() - 31.0, r.w - 18.0, 20.0), 12.0, 400, ui.c.text);
+    ui.center(name, rect(r.x + 8.0, r.bottom() - 28.0, r.w - 16.0, 20.0), 11.5, 400, ui.c.text);
 }
 
 pub fn paint_tile(ui: &Ui, r: Rect, tile: &Tile, group: Option<&str>) {
+    paint_tile_sized(ui, r, tile, group, ICON_SIZE);
+}
+
+fn paint_tile_sized(ui: &Ui, r: Rect, tile: &Tile, group: Option<&str>, icon_size: f32) {
     let q = r.inset(4.0, 3.0);
-    let icon = tile_icon(q);
+    let icon = tile_icon_sized(q, icon_size);
     let pins = ui.st.start_pins();
     match (tile, group) {
         (Tile::App(id), None) => {
@@ -254,17 +302,17 @@ pub fn paint_tile(ui: &Ui, r: Rect, tile: &Tile, group: Option<&str>) {
     }
 }
 
-fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
+fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>, tile_h: f32, icon_size: f32) {
     let st = ui.st;
     let cols = cols(folder.is_some());
     let drag = st.pin_drag.as_ref().filter(|d| d.folder == folder);
     let pins = st.start_pins();
     let tiles = pins.tiles(folder).unwrap_or_default();
     if tiles.is_empty() && folder.is_none() {
-        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, ui.c.faint);
+        ui.text(tr("Right-click an app to pin it here"), a.cut_top(tile_h).inset(6.0, 0.0), 13.0, 400, ui.c.faint);
     }
     for row in tiles.chunks(cols) {
-        for (i, r) in a.cut_top(TILE).columns(cols, 0.0).into_iter().enumerate() {
+        for (i, r) in a.cut_top(tile_h).columns(cols, 0.0).into_iter().enumerate() {
             ui.out.pin_cells.push(r);
             let Some(tile) = row.get(i).filter(|_| drag.is_none()) else { continue };
             let q = r.inset(4.0, 3.0);
@@ -280,7 +328,7 @@ fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
                     s.detail = tr("Folder").into();
                 }
             }
-            paint_tile(ui, r, tile, None);
+            paint_tile_sized(ui, r, tile, None, icon_size);
         }
     }
     if let Some(r) = drag.filter(|d| d.target == Target::Insert).and_then(|d| ui.out.pin_cells.get(d.gap)) {
@@ -288,23 +336,24 @@ fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
     }
 }
 
-fn tile(ui: &mut Ui, r: Rect, id: &str) {
+fn tile_sized(ui: &Ui, r: Rect, id: &str, icon_size: f32) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
-    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
-    app_icon(ui, tile_icon(q), id);
+    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.clone())));
+    app_icon(ui, tile_icon_sized(q, icon_size), id);
     tile_name(ui, r, &name);
 }
 
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
-    grid(ui, &mut a, None);
+    let (_, tile_h, icon_size, app_row) = metrics(a.w + 28.0);
+    ui.text(tr("Pinned"), a.cut_top(28.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+    grid(ui, &mut a, None, tile_h, icon_size);
     if recent(st) > 0 {
-        ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        ui.text(tr("Recent"), a.cut_top(32.0).inset(6.0, 0.0), 13.0, 600, c.dim);
         for row in st.recent[..recent(st)].chunks(2) {
-            let line = a.cut_top(48.0);
+            let line = a.cut_top(44.0);
             for (i, (name, path)) in row.iter().enumerate() {
                 // The pictures begin where those of the apps above do.
                 let x = line.x + line.w * (i as f32 / 2.0 + 0.5 / COLS as f32) - 20.0;
@@ -329,8 +378,8 @@ pub fn body(ui: &mut Ui) {
         ui.text(tr("All apps"), hdr, 13.0, 600, c.dim);
         if st.start_grid {
             for row in listed(st).chunks(COLS) {
-                for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-                    tile(ui, r, &app.id);
+                for (app, r) in row.iter().zip(a.cut_top(tile_h).columns(COLS, 0.0)) {
+                    tile_sized(ui, r, &app.id, icon_size);
                 }
             }
         } else {
@@ -339,7 +388,7 @@ pub fn body(ui: &mut Ui) {
                 let h = letter.encode_utf8(&mut h_str);
                 ui.text(h, a.cut_top(APP_HDR).inset(10.0, 0.0), 12.0, 600, c.dim);
                 for app in apps {
-                    let row = a.cut_top(APP_ROW);
+                    let row = a.cut_top(app_row);
                     let mut q = row.inset(4.0, 2.0);
                     ui.spot(q, &app.name, 10.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
                     q.cut_left(8.0);
