@@ -66,7 +66,7 @@ unsafe fn pad_menu(m: HMENU) {
 /// Called before a menu is shown: reserves the pixels `trim` removes. Works for our own and themed Shell menus.
 pub(super) unsafe fn prepare(m: HMENU) { halo::no_system_shadow(); pad_menu(m); }
 
-pub(super) fn radius() -> i32 { if winrust_common::style::style().square() { 0 } else { sc(7) } }
+pub(super) fn radius() -> i32 { if winrust_common::style::style().square() { 0 } else { sc(10) } }
 
 /// Called after a popup has its final window size: trims the native light frame and rounds its corners.
 pub(super) unsafe fn trim(hwnd: HWND, w: i32, h: i32) {

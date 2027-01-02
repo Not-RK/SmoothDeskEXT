@@ -6,18 +6,18 @@ use std::{cell::Cell, ptr};
 use winrust_common::style::style;
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
 
-/// A slim menu, with the text size of Windows' own menus.
-const MROW: i32 = 26;
-const TEXT_PX: i32 = 12;
-const SEP_H: i32 = 7;
-const EDGE: i32 = 12;
+/// Windows 11-spaced menu matching SmoothDeskEXT's frosted glass aesthetic.
+const MROW: i32 = 32;
+const TEXT_PX: i32 = 13;
+const SEP_H: i32 = 9;
+const EDGE: i32 = 14;
 const ICON_SLOT: i32 = 24;
 const SIDE: i32 = 7; // of the arrow and the check mark, to the right edge
 const RIGHT: i32 = 26; // kept free after the label: the arrow of a submenu stands there
 const ICON_PX: i32 = 14;
 const GLYPH_PX: i32 = 14; // symbol glyphs follow DPI only, not text scale
-pub(super) const PAD: i32 = 4;
-const HOVER_R: i32 = 6;
+pub(super) const PAD: i32 = 6;
+const HOVER_R: i32 = 8;
 
 pub(super) fn hover_r() -> i32 { if style().square() { 0 } else { sc(HOVER_R) } }
 fn font(px: i32, weight: i32, face: &str) -> isize { crate::ui::font_px(sc(px), weight, face) }
@@ -104,6 +104,16 @@ unsafe fn shape() {
         halo::behind(hwnd, w, h, chrome::frame_inset(), chrome::radius());
         if SHAPED.with(|c| c.get()).iter().any(|s| s.hwnd == hwnd as usize && s.w == w && s.h == h) { continue }
         chrome::trim(hwnd, w, h); // custom: clip the light theme frame and keep rounded corners
+        // Ask DWM for Windows 11 rounded corners + Acrylic glass backdrop on the popup window.
+        unsafe {
+            use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+            let dark: i32 = if style().light() { 0 } else { 1 };
+            let _ = DwmSetWindowAttribute(hwnd, 20, (&raw const dark).cast(), size_of::<i32>() as u32); // DWMWA_USE_IMMERSIVE_DARK_MODE
+            let round: i32 = if style().square() { 1 } else { 2 }; // DWMWCP_DONOTROUND / DWMWCP_ROUND
+            let _ = DwmSetWindowAttribute(hwnd, 33, (&raw const round).cast(), size_of::<i32>() as u32); // DWMWA_WINDOW_CORNER_PREFERENCE
+            let acrylic: i32 = 3; // DWMSBT_TRANSIENTWINDOW (Acrylic glass blur)
+            let _ = DwmSetWindowAttribute(hwnd, 38, (&raw const acrylic).cast(), size_of::<i32>() as u32); // DWMWA_SYSTEMBACKDROP_TYPE
+        }
         SHAPED.with(|c| {
             let mut a = c.get();
             a.rotate_left(1);
